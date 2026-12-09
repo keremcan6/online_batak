@@ -1,0 +1,262 @@
+import { useMemo, useState } from 'react';
+import type { Ack, PlayerView, Seat, SeatView, Suit, TrickCard } from '../../../shared/types';
+import { SUITS, SUIT_NAME, SUIT_SYMBOL, cardId, sortHand } from '../../../shared/cards';
+import { socket } from '../socket';
+import { CardView } from './CardView';
+import { ScoreSheet } from './ScoreSheet';
+
+interface Props {
+  view: PlayerView;
+  onLeave: () => void;
+  onAck: (r: Ack) => void;
+}
+
+/** 0 = me (bottom), 1 = right (plays after me), 2 = across, 3 = left. */
+type Pos = 'bottom' | 'right' | 'top' | 'left';
+const POS: Pos[] = ['bottom', 'right', 'top', 'left'];
+
+const isRed = (s: Suit) => s === 'H' || s === 'D';
+
+function SuitIcon({ suit }: { suit: Suit }) {
+  return <span className={isRed(suit) ? 'red' : 'black'}>{SUIT_SYMBOL[suit]}</span>;
+}
+
+export function Table({ view, onLeave, onAck }: Props) {
+  const [showScores, setShowScores] = useState(false);
+  const me = view.mySeat;
+  const pos = (seat: Seat): Pos => POS[(seat - me + 4) % 4];
+  const myTurn = view.turn === me;
+  const hand = useMemo(() => sortHand(view.hand), [view.hand]);
+  const legal = new Set(view.legal);
+  const nameOf = (s: Seat | null) => (s === null ? '' : (view.seats[s].name ?? ''));
+
+  const showingLast = view.trick.length === 0 && view.lastTrick !== null;
+  const centerCards: TrickCard[] = showingLast ? view.lastTrick!.cards : view.trick;
+
+  const leave = () => {
+    if (confirm('Oyundan çıkmak istiyor musun? Yerine bot oynayacak.')) onLeave();
+  };
+
+  let status = '';
+  if (view.phase === 'bidding') status = myTurn ? 'İhale sırası sende' : `${nameOf(view.turn)} ihale düşünüyor…`;
+  else if (view.phase === 'trump')
+    status = myTurn ? 'Kozu seç' : `${nameOf(view.highBidder)} kozu seçiyor…`;
+  else if (view.phase === 'playing') status = myTurn ? 'Sıra sende' : `${nameOf(view.turn)} oynuyor…`;
+
+  return (
+    <div className="table">
+      <header className="topbar">
+        <button className="btn ghost small" onClick={leave}>
+          ← Çık
+        </button>
+        <div className="info">
+          <span>
+            El <b>{view.handNo}</b>/{view.totalHands}
+          </span>
+          {view.highBidder !== null && view.phase !== 'bidding' && (
+            <span>
+              İhale <b>{view.highBid}</b> · {nameOf(view.highBidder)}
+            </span>
+          )}
+          {view.trump && (
+            <span className="trump-badge">
+              Koz <SuitIcon suit={view.trump} />
+            </span>
+          )}
+        </div>
+        <button className="btn ghost small" onClick={() => setShowScores(true)}>
+          Puanlar
+        </button>
+      </header>
+
+      <main className="board">
+        {view.seats.map((s, i) =>
+          i === me ? null : (
+            <SeatBadge key={i} seat={i as Seat} s={s} view={view} position={pos(i as Seat)} />
+          ),
+        )}
+
+        <div className={`trick ${showingLast ? 'collected' : ''}`}>
+          {centerCards.map((tc) => (
+            <CardView key={cardId(tc.card)} card={tc.card} className={`in-trick at-${pos(tc.seat)}`} />
+          ))}
+          {showingLast && view.phase === 'playing' && (
+            <div className="trick-winner">{nameOf(view.lastTrick!.winner)} aldı</div>
+          )}
+        </div>
+      </main>
+
+      <section className="me-area">
+        <div className="me-row">
+          <SeatBadge seat={me} s={view.seats[me]} view={view} position="bottom" />
+          <div className={`status ${myTurn ? 'mine' : ''}`}>{status}</div>
+        </div>
+
+        {view.phase === 'bidding' && myTurn && <BidPanel view={view} onAck={onAck} />}
+        {view.phase === 'trump' && myTurn && <TrumpPanel view={view} onAck={onAck} />}
+
+        <div className="hand" style={{ ['--n' as string]: hand.length }}>
+          {hand.map((c) => {
+            const id = cardId(c);
+            const ok = view.phase === 'playing' && myTurn && legal.has(id);
+            return (
+              <CardView
+                key={id}
+                card={c}
+                playable={ok}
+                dimmed={view.phase === 'playing' && myTurn && !ok}
+                onClick={ok ? () => socket.emit('playCard', { card: id }, onAck) : undefined}
+              />
+            );
+          })}
+        </div>
+      </section>
+
+      {view.phase === 'handEnd' && <HandSummary view={view} />}
+      {view.phase === 'gameOver' && <GameOver view={view} onLeave={onLeave} onScores={() => setShowScores(true)} />}
+      {showScores && <ScoreSheet view={view} onClose={() => setShowScores(false)} />}
+    </div>
+  );
+}
+
+function SeatBadge({ seat, s, view, position }: { seat: Seat; s: SeatView; view: PlayerView; position: Pos }) {
+  const active = view.turn === seat;
+  const isBidder = view.highBidder === seat && view.phase !== 'bidding';
+  let bidText: string | null = null;
+  if (view.phase === 'bidding') bidText = s.bid === null ? null : s.bid === 'pass' ? 'Pas' : `${s.bid}`;
+
+  return (
+    <div className={`seat seat-${position} ${active ? 'active' : ''} ${isBidder ? 'bidder' : ''}`}>
+      <div className="seat-name">
+        {view.dealer === seat && <span className="dealer" title="Dağıtan">D</span>}
+        {s.name}
+      </div>
+      <div className="seat-meta">
+        {bidText !== null && <span className={`bid-chip ${bidText === 'Pas' ? 'pass' : ''}`}>{bidText}</span>}
+        {view.phase !== 'bidding' && (
+          <span className="tricks">
+            {s.tricks}
+            {isBidder ? `/${view.highBid}` : ''} el
+          </span>
+        )}
+        <span className="score">{s.score} p</span>
+      </div>
+      {(s.botStandIn || !s.connected) && !s.isBot && (
+        <div className="seat-warn">{s.botStandIn ? 'bot oynuyor' : 'bağlantı yok'}</div>
+      )}
+      {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
+    </div>
+  );
+}
+
+function BidPanel({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void }) {
+  const options = [];
+  for (let b = view.minBid; b <= 13; b++) options.push(b);
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        {view.highBid > 0 ? `En yüksek: ${view.highBid}` : 'İhale 5’ten başlar'} — kaç el alırsın?
+      </div>
+      <div className="bid-buttons">
+        {options.map((b) => (
+          <button key={b} className="btn bid" onClick={() => socket.emit('bid', { value: b }, onAck)}>
+            {b}
+          </button>
+        ))}
+        <button className="btn pass" onClick={() => socket.emit('bid', { value: 'pass' }, onAck)}>
+          Pas
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TrumpPanel({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void }) {
+  const forced = view.highBid === 4;
+  return (
+    <div className="panel">
+      <div className="panel-title">
+        {forced ? 'Herkes pas geçti, ihale sana 4’ten kaldı. ' : `İhale ${view.highBid} ile sende. `}
+        Koz ne olsun?
+      </div>
+      <div className="suit-buttons">
+        {SUITS.map((s) => (
+          <button key={s} className="btn suit" onClick={() => socket.emit('chooseTrump', { suit: s }, onAck)}>
+            <SuitIcon suit={s} />
+            <small>{SUIT_NAME[s]}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HandSummary({ view }: { view: PlayerView }) {
+  const h = view.history[view.history.length - 1];
+  if (!h) return null;
+  const made = h.tricks[h.bidder] >= h.bid;
+  return (
+    <div className="overlay soft">
+      <div className="modal summary">
+        <h2>{view.handNo}. el bitti</h2>
+        <p className={made ? 'good' : 'bad'}>
+          {view.seats[h.bidder].name} {h.bid} ihaleyi{' '}
+          {made ? `tutturdu (${h.tricks[h.bidder]} el)` : `tutturamadı, battı (${h.tricks[h.bidder]} el)`}
+        </p>
+        <ul className="delta-list">
+          {view.seats.map((s, i) => (
+            <li key={i}>
+              <span>{s.name}</span>
+              <span>{h.tricks[i]} el</span>
+              <b className={h.delta[i] < 0 ? 'neg' : 'pos'}>{h.delta[i] > 0 ? `+${h.delta[i]}` : h.delta[i]}</b>
+              <span className="total">{s.score}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="hint">Sonraki el birazdan dağıtılıyor…</p>
+      </div>
+    </div>
+  );
+}
+
+function GameOver({ view, onLeave, onScores }: { view: PlayerView; onLeave: () => void; onScores: () => void }) {
+  const ranked = view.seats.map((s, i) => ({ ...s, seat: i })).sort((a, b) => b.score - a.score);
+  const top = ranked[0].score;
+  const winners = ranked.filter((r) => r.score === top);
+  const isHost = view.hostSeat === view.mySeat;
+  return (
+    <div className="overlay">
+      <div className="modal summary">
+        <h2>Oyun bitti 🏆</h2>
+        <p className="good">
+          {winners.length > 1
+            ? `Berabere: ${winners.map((w) => w.name).join(', ')}`
+            : `Kazanan: ${winners[0].name}`}
+        </p>
+        <ol className="final-list">
+          {ranked.map((r) => (
+            <li key={r.seat} className={r.score === top ? 'winner' : ''}>
+              <span>{r.name}</span>
+              <b className={r.score < 0 ? 'neg' : ''}>{r.score}</b>
+            </li>
+          ))}
+        </ol>
+        <div className="row">
+          <button className="btn" onClick={onScores}>
+            Puan tablosu
+          </button>
+          {isHost ? (
+            <button className="btn primary" onClick={() => socket.emit('newMatch')}>
+              Yeni oyun
+            </button>
+          ) : (
+            <button className="btn" onClick={onLeave}>
+              Çık
+            </button>
+          )}
+        </div>
+        {!isHost && <p className="hint">Yeni oyunu oda sahibi başlatabilir.</p>}
+      </div>
+    </div>
+  );
+}

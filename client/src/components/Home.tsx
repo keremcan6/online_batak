@@ -1,0 +1,82 @@
+import { useState } from 'react';
+import { storage } from '../socket';
+
+interface Props {
+  initialCode: string;
+  busy: boolean;
+  onCreate: (name: string) => void;
+  onJoin: (code: string, name: string) => void;
+}
+
+export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
+  const [name, setName] = useState(storage.name);
+  const [code, setCode] = useState(initialCode);
+  const trimmed = name.trim();
+  const codeOk = /^[A-Za-z0-9]{5}$/.test(code.trim());
+
+  return (
+    <div className="home">
+      <h1>
+        <span className="logo">♠</span> İhaleli Batak
+      </h1>
+      <p className="sub">Üye olmadan, linkle 4 kişilik online batak</p>
+
+      <label className="field">
+        <span>Adınız</span>
+        <input
+          value={name}
+          maxLength={16}
+          autoComplete="nickname"
+          placeholder="ör. Kerem"
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+
+      {initialCode ? (
+        <button className="btn primary big" disabled={!trimmed || busy} onClick={() => onJoin(initialCode, trimmed)}>
+          {busy ? 'Bağlanılıyor…' : `${initialCode} odasına gir`}
+        </button>
+      ) : (
+        <>
+          <button className="btn primary big" disabled={!trimmed || busy} onClick={() => onCreate(trimmed)}>
+            Yeni oda kur
+          </button>
+          <div className="divider">veya</div>
+          <form
+            className="join-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (trimmed && codeOk) onJoin(code.trim().toUpperCase(), trimmed);
+            }}
+          >
+            <input
+              value={code}
+              maxLength={5}
+              placeholder="Oda kodu"
+              autoCapitalize="characters"
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+            />
+            <button className="btn" type="submit" disabled={!trimmed || !codeOk || busy}>
+              Katıl
+            </button>
+          </form>
+        </>
+      )}
+
+      <details className="rules">
+        <summary>Kurallar</summary>
+        <ul>
+          <li>Tek deste, herkese 13 kart. Herkes kendi için oynar.</li>
+          <li>İhale 5'ten başlar, herkes bir kez konuşur. En yüksek veren kozu seçer ve ilk eli açar.</li>
+          <li>Herkes pas geçerse ilk konuşan 4'e alır.</li>
+          <li>Renge uymak zorunludur; o renk yoksa koz atmak zorunludur.</li>
+          <li>Mümkünse yerdeki kartı büyütmek zorunludur.</li>
+          <li>Koz kırılmadan kozla el açılamaz (elde başka renk varsa).</li>
+          <li>İhaleyi tutturan aldığı el kadar, batan ihalesi kadar eksi yazar.</li>
+          <li>Diğerleri aldığı el kadar yazar; hiç el alamayan ihale kadar eksi yazar.</li>
+          <li>11 el sonunda en yüksek puan kazanır.</li>
+        </ul>
+      </details>
+    </div>
+  );
+}
