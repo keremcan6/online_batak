@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import type { Ack, PlayerView, Seat } from '../../../shared/types';
 import { socket } from '../socket';
+import type { ChatProps } from '../App';
+import { ChatButton } from './Chat';
 
 interface Props {
   view: PlayerView;
   onLeave: () => void;
   onAck: (r: Ack) => void;
+  chat: ChatProps;
 }
 
-export function Lobby({ view, onLeave, onAck }: Props) {
+export function Lobby({ view, onLeave, onAck, chat }: Props) {
   const [copied, setCopied] = useState(false);
   const isHost = view.hostSeat === view.mySeat;
   const link = `${location.origin}/oda/${view.code}`;
@@ -37,6 +40,7 @@ export function Lobby({ view, onLeave, onAck }: Props) {
         <div className="room-code">
           Oda <b>{view.code}</b>
         </div>
+        <ChatButton unread={chat.unread} onClick={chat.open} />
       </div>
 
       <div className="share-box">

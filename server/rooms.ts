@@ -1,5 +1,5 @@
 import type { Server, Socket } from 'socket.io';
-import type { Ack, ClientToServer, PlayerView, Seat, ServerToClient } from '../shared/types';
+import { CHAT_MAX_LENGTH, type Ack, type ChatMessage, type ClientToServer, type PlayerView, type Seat, type ServerToClient } from '../shared/types';
 import { cardId } from '../shared/cards';
 import { Game, MAX_BID } from './game/game';
 import { botBid, botPlay, chooseTrumpSuit } from './game/bot';
@@ -24,6 +24,10 @@ if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 1
 const BOT_NAMES = ['Bot Ayşe', 'Bot Mehmet', 'Bot Zeynep', 'Bot Ali'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPRSTUVYZ23456789';
 const MAX_ROOMS = 1000;
+const CHAT_HISTORY = 50;
+/** at most CHAT_BURST messages per CHAT_WINDOW ms per seat */
+const CHAT_BURST = 5;
+const CHAT_WINDOW = 10_000;
 
 interface SeatInfo {
   name: string;
@@ -41,6 +45,9 @@ export class Room {
   seats: (SeatInfo | null)[] = [null, null, null, null];
   hostToken: string | null = null;
   game: Game | null = null;
+  chat: ChatMessage[] = [];
+  private chatId = 0;
+  private chatTimes = new Map<Seat, number[]>();
   private actionTimer?: NodeJS.Timeout;
   private emptyTimer?: NodeJS.Timeout;
 
@@ -94,6 +101,7 @@ export class Room {
 
     if (!this.hostToken || !this.isHostPresent()) this.hostToken = token;
     clearTimeout(this.emptyTimer);
+    sock.emit('chatHistory', this.chat);
     this.update();
     return { ok: true, code: this.code };
   }
@@ -181,6 +189,27 @@ export class Room {
       if (s && s.standIn) this.seats[i] = null;
     });
     this.update();
+  }
+
+  // ---------- chat ----------
+
+  sendChat(sock: Sock, raw: string): Ack {
+    const seat = this.seatFor(sock);
+    if (seat === null) return { ok: false, error: 'Odada değilsiniz.' };
+    const text = raw.replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH);
+    if (!text) return { ok: false, error: 'Boş mesaj gönderilemez.' };
+
+    const now = Date.now();
+    const recent = (this.chatTimes.get(seat) ?? []).filter((t) => now - t < CHAT_WINDOW);
+    if (recent.length >= CHAT_BURST) return { ok: false, error: 'Çok hızlı yazıyorsun, biraz bekle.' };
+    recent.push(now);
+    this.chatTimes.set(seat, recent);
+
+    const msg: ChatMessage = { id: ++this.chatId, seat, name: this.seats[seat]!.name, text, ts: now };
+    this.chat.push(msg);
+    if (this.chat.length > CHAT_HISTORY) this.chat.shift();
+    this.io.to(this.code).emit('chat', msg);
+    return { ok: true };
   }
 
   // ---------- game actions ----------

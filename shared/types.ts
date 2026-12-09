@@ -61,6 +61,17 @@ export interface PlayerView {
   history: HandResult[];
 }
 
+export interface ChatMessage {
+  id: number;
+  seat: Seat;
+  name: string;
+  text: string;
+  /** server time, ms */
+  ts: number;
+}
+
+export const CHAT_MAX_LENGTH = 200;
+
 export interface Ack {
   ok: boolean;
   error?: string;
@@ -78,9 +89,13 @@ export interface ClientToServer {
   chooseTrump: (p: { suit: Suit }, ack: (r: Ack) => void) => void;
   playCard: (p: { card: string }, ack: (r: Ack) => void) => void;
   newMatch: () => void;
+  chat: (p: { text: string }, ack: (r: Ack) => void) => void;
 }
 
 export interface ServerToClient {
   state: (v: PlayerView) => void;
   kicked: (reason: string) => void;
+  chat: (m: ChatMessage) => void;
+  /** sent on every (re)join so a reloaded page sees recent messages */
+  chatHistory: (m: ChatMessage[]) => void;
 }

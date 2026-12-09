@@ -114,6 +114,13 @@ export function createBatakServer() {
       ack(room.act(sock, (g, seat) => g.play(seat, card)));
     });
 
+    sock.on('chat', (p, ackRaw) => {
+      const ack = safeAck(ackRaw);
+      const room = roomOf(sock);
+      if (!room || typeof p?.text !== 'string') return ack({ ok: false, error: 'Geçersiz mesaj.' });
+      ack(room.sendChat(sock, p.text));
+    });
+
     sock.on('disconnect', () => roomOf(sock)?.disconnected(sock));
   });
 

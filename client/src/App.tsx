@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Ack, PlayerView } from '../../shared/types';
+import type { Ack, ChatMessage, PlayerView } from '../../shared/types';
 import { getToken, socket, storage } from './socket';
 import { Home } from './components/Home';
 import { Lobby } from './components/Lobby';
 import { Table } from './components/Table';
+import { ChatPanel, type LocalChat } from './components/Chat';
+
+export interface ChatProps {
+  messages: LocalChat[];
+  unread: number;
+  open: () => void;
+}
 
 function codeFromUrl(): string {
   const m = /^\/oda\/([A-Za-z0-9]{4,8})\/?$/.exec(location.pathname);
@@ -20,6 +27,9 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [toast, setToast] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const [messages, setMessages] = useState<LocalChat[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenId, setSeenId] = useState(0);
   /** room we want to be in; re-joined automatically after a reconnect */
   const wanted = useRef<{ code: string; name: string } | null>(
     codeFromUrl() && storage.name ? { code: codeFromUrl(), name: storage.name } : null,
@@ -85,6 +95,12 @@ export function App() {
     };
     const onDisconnect = () => setConnected(false);
     const onState = (v: PlayerView) => setView(v);
+    const onChat = (m: ChatMessage) => setMessages((list) => [...list.slice(-49), { ...m, at: Date.now() }]);
+    const onHistory = (list: ChatMessage[]) => {
+      setMessages(list.map((m) => ({ ...m, at: 0 })));
+      // history loaded on (re)join counts as read
+      setSeenId(list.length ? list[list.length - 1].id : 0);
+    };
     const onKicked = (reason: string) => {
       wanted.current = null;
       setView(null);
@@ -97,6 +113,8 @@ export function App() {
     socket.on('disconnect', onDisconnect);
     socket.on('state', onState);
     socket.on('kicked', onKicked);
+    socket.on('chat', onChat);
+    socket.on('chatHistory', onHistory);
     window.addEventListener('popstate', onPop);
     if (socket.connected) onConnect();
     return () => {
@@ -104,9 +122,25 @@ export function App() {
       socket.off('disconnect', onDisconnect);
       socket.off('state', onState);
       socket.off('kicked', onKicked);
+      socket.off('chat', onChat);
+      socket.off('chatHistory', onHistory);
       window.removeEventListener('popstate', onPop);
     };
   }, [join, leave, showError]);
+
+  // A new room starts with a clean chat.
+  const roomCode = view?.code;
+  useEffect(() => {
+    setChatOpen(false);
+    if (!roomCode) setMessages([]);
+  }, [roomCode]);
+
+  const lastId = messages.length ? messages[messages.length - 1].id : 0;
+  useEffect(() => {
+    if (chatOpen) setSeenId(lastId);
+  }, [chatOpen, lastId]);
+  const unread = view ? messages.filter((m) => m.id > seenId && m.seat !== view.mySeat).length : 0;
+  const chat: ChatProps = { messages, unread, open: () => setChatOpen(true) };
 
   let screen;
   if (!view) {
@@ -125,14 +159,17 @@ export function App() {
       />
     );
   } else if (view.phase === 'lobby') {
-    screen = <Lobby view={view} onLeave={leave} onAck={handleAck} />;
+    screen = <Lobby view={view} onLeave={leave} onAck={handleAck} chat={chat} />;
   } else {
-    screen = <Table view={view} onLeave={leave} onAck={handleAck} />;
+    screen = <Table view={view} onLeave={leave} onAck={handleAck} chat={chat} />;
   }
 
   return (
     <>
       {screen}
+      {view && chatOpen && (
+        <ChatPanel messages={messages} mySeat={view.mySeat} onClose={() => setChatOpen(false)} onAck={handleAck} />
+      )}
       {!connected && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
       {toast && (
         <div className="toast" onClick={() => setToast(null)}>

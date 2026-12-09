@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { io as connect, type Socket } from 'socket.io-client';
-import type { Ack, ClientToServer, PlayerView, ServerToClient } from '../shared/types';
+import type { Ack, ChatMessage, ClientToServer, PlayerView, ServerToClient } from '../shared/types';
 import { createBatakServer } from '../server/app';
 import { TIMINGS } from '../server/rooms';
 
-type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView };
+type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView; msgs: ChatMessage[]; history?: ChatMessage[] };
 
 Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150 });
 
@@ -27,7 +27,10 @@ afterAll(async () => {
 
 async function client(): Promise<Client> {
   const c = connect(url, { transports: ['websocket'], forceNew: true }) as Client;
+  c.msgs = [];
   c.on('state', (v) => (c.last = v));
+  c.on('chat', (m) => c.msgs.push(m));
+  c.on('chatHistory', (h) => (c.history = h));
   clients.push(c);
   await new Promise<void>((r) => c.once('connect', () => r()));
   return c;
@@ -177,5 +180,51 @@ describe('oda sunucusu', () => {
     expect(r.ok).toBe(false);
     const res = await fetch(url + '/health');
     expect((await res.json()).ok).toBe(true);
+  });
+
+  it('sohbet: odadakilere gider, başka odaya gitmez, geçmiş yeniden bağlanınca gelir', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Gül', token: 'token-chat-a001' }, ack));
+    const b = await client();
+    await call((ack) => b.emit('joinRoom', { code: code!, name: 'Hakan', token: 'token-chat-b001' }, ack));
+    const outsider = await client();
+    await call((ack) => outsider.emit('createRoom', { name: 'Yabancı', token: 'token-chat-x001' }, ack));
+
+    expect(await call((ack) => a.emit('chat', { text: '  selam   millet  ' }, ack))).toEqual({ ok: true });
+    const m = await waitFor(() => b.msgs[0]);
+    expect(m).toMatchObject({ seat: 0, name: 'Gül', text: 'selam millet' });
+    await waitFor(() => a.msgs[0]);
+    expect(outsider.msgs).toHaveLength(0);
+
+    // reconnecting player gets recent messages
+    b.disconnect();
+    const b2 = await client();
+    await call((ack) => b2.emit('joinRoom', { code: code!, name: 'Hakan', token: 'token-chat-b001' }, ack));
+    const h = await waitFor(() => b2.history);
+    expect(h.map((x) => x.text)).toEqual(['selam millet']);
+  });
+
+  it('sohbet: boş, çok uzun ve spam mesajlar', async () => {
+    const a = await client();
+    await call((ack) => a.emit('createRoom', { name: 'İpek', token: 'token-chat-spam1' }, ack));
+    expect((await call((ack) => a.emit('chat', { text: '   ' }, ack))).ok).toBe(false);
+    // @ts-expect-error wrong payload
+    expect((await call((ack) => a.emit('chat', { text: 42 }, ack))).ok).toBe(false);
+
+    await call((ack) => a.emit('chat', { text: 'x'.repeat(500) }, ack));
+    const long = await waitFor(() => a.msgs[0]);
+    expect(long.text).toHaveLength(200);
+
+    const results: Ack[] = [];
+    for (let i = 0; i < 6; i++) results.push(await call((ack) => a.emit('chat', { text: 'spam ' + i }, ack)));
+    // 1 long + 4 ok, then the burst limit (5 per 10 s) kicks in
+    expect(results.filter((r) => r.ok)).toHaveLength(4);
+    expect(results[5].error).toMatch(/Çok hızlı/);
+  });
+
+  it('odada olmayan sohbet edemez', async () => {
+    const a = await client();
+    const r = await call((ack) => a.emit('chat', { text: 'merhaba' }, ack));
+    expect(r.ok).toBe(false);
   });
 });

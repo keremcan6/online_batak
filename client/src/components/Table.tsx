@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Ack, PlayerView, Seat, SeatView, Suit, TrickCard } from '../../../shared/types';
+import type { ChatProps } from '../App';
+import { ChatButton, useRecentBySeat, type LocalChat } from './Chat';
 import { SUITS, SUIT_NAME, SUIT_SYMBOL, cardId, sortHand } from '../../../shared/cards';
 import { socket } from '../socket';
 import { CardView } from './CardView';
@@ -9,6 +11,7 @@ interface Props {
   view: PlayerView;
   onLeave: () => void;
   onAck: (r: Ack) => void;
+  chat: ChatProps;
 }
 
 /** 0 = me (bottom), 1 = right (plays after me), 2 = across, 3 = left. */
@@ -21,8 +24,9 @@ function SuitIcon({ suit }: { suit: Suit }) {
   return <span className={isRed(suit) ? 'red' : 'black'}>{SUIT_SYMBOL[suit]}</span>;
 }
 
-export function Table({ view, onLeave, onAck }: Props) {
+export function Table({ view, onLeave, onAck, chat }: Props) {
   const [showScores, setShowScores] = useState(false);
+  const bubbles = useRecentBySeat(chat.messages);
   const me = view.mySeat;
   const pos = (seat: Seat): Pos => POS[(seat - me + 4) % 4];
   const myTurn = view.turn === me;
@@ -64,15 +68,18 @@ export function Table({ view, onLeave, onAck }: Props) {
             </span>
           )}
         </div>
-        <button className="btn ghost small" onClick={() => setShowScores(true)}>
-          Puanlar
-        </button>
+        <div className="topbar-right">
+          <ChatButton unread={chat.unread} onClick={chat.open} />
+          <button className="btn ghost small" onClick={() => setShowScores(true)}>
+            Puanlar
+          </button>
+        </div>
       </header>
 
       <main className="board">
         {view.seats.map((s, i) =>
           i === me ? null : (
-            <SeatBadge key={i} seat={i as Seat} s={s} view={view} position={pos(i as Seat)} />
+            <SeatBadge key={i} seat={i as Seat} s={s} view={view} position={pos(i as Seat)} bubble={bubbles.get(i as Seat)} />
           ),
         )}
 
@@ -88,7 +95,7 @@ export function Table({ view, onLeave, onAck }: Props) {
 
       <section className="me-area">
         <div className="me-row">
-          <SeatBadge seat={me} s={view.seats[me]} view={view} position="bottom" />
+          <SeatBadge seat={me} s={view.seats[me]} view={view} position="bottom" bubble={bubbles.get(me)} />
           <div className={`status ${myTurn ? 'mine' : ''}`}>{status}</div>
         </div>
 
@@ -119,7 +126,19 @@ export function Table({ view, onLeave, onAck }: Props) {
   );
 }
 
-function SeatBadge({ seat, s, view, position }: { seat: Seat; s: SeatView; view: PlayerView; position: Pos }) {
+function SeatBadge({
+  seat,
+  s,
+  view,
+  position,
+  bubble,
+}: {
+  seat: Seat;
+  s: SeatView;
+  view: PlayerView;
+  position: Pos;
+  bubble?: LocalChat;
+}) {
   const active = view.turn === seat;
   const isBidder = view.highBidder === seat && view.phase !== 'bidding';
   let bidText: string | null = null;
@@ -145,6 +164,11 @@ function SeatBadge({ seat, s, view, position }: { seat: Seat; s: SeatView; view:
         <div className="seat-warn">{s.botStandIn ? 'bot oynuyor' : 'bağlantı yok'}</div>
       )}
       {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
+      {bubble && (
+        <div key={bubble.id} className={`bubble bubble-${position}`}>
+          {bubble.text}
+        </div>
+      )}
     </div>
   );
 }
