@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { storage } from '../socket';
+import { CardView } from './CardView';
 
 interface Props {
   initialCode: string;
@@ -16,8 +17,13 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
 
   return (
     <div className="home">
-      <h1>
-        <span className="logo">♠</span> İhaleli Batak
+      <div className="logo-cards" aria-hidden>
+        <CardView card={{ suit: 'H', rank: 13 }} className="logo-card l1" />
+        <CardView card={{ suit: 'S', rank: 14 }} className="logo-card l2" />
+        <CardView card={{ suit: 'D', rank: 12 }} className="logo-card l3" />
+      </div>
+      <h1 className="title">
+        İhaleli <span>Batak</span>
       </h1>
       <p className="sub">Üye olmadan, linkle 4 kişilik online batak</p>
 

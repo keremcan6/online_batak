@@ -1,5 +1,6 @@
 import type { Card } from '../../../shared/types';
-import { SUIT_SYMBOL, rankLabel } from '../../../shared/cards';
+import { SUIT_NAME, rankLabel } from '../../../shared/cards';
+import { FacePortrait, PixelSuit, SUIT_COLOR } from '../pixel';
 
 interface Props {
   card: Card;
@@ -11,26 +12,32 @@ interface Props {
 }
 
 export function CardView({ card, playable, dimmed, onClick, className = '', style }: Props) {
-  const red = card.suit === 'H' || card.suit === 'D';
-  const cls = ['card', red ? 'red' : 'black', playable ? 'playable' : '', dimmed ? 'dimmed' : '', className]
+  const face = card.rank >= 11 && card.rank <= 13;
+  const ace = card.rank === 14;
+  const cls = ['card', `suit-${card.suit}`, playable ? 'playable' : '', dimmed ? 'dimmed' : '', className]
     .filter(Boolean)
     .join(' ');
   const label = rankLabel(card.rank);
-  const sym = SUIT_SYMBOL[card.suit];
   return (
     <button
       type="button"
       className={cls}
-      style={style}
+      style={{ ...style, ['--suit' as string]: SUIT_COLOR[card.suit] }}
       onClick={onClick}
       disabled={!onClick}
-      aria-label={`${label} ${sym}`}
+      aria-label={`${SUIT_NAME[card.suit]} ${label}`}
     >
       <span className="corner">
         <span className="rank">{label}</span>
-        <span className="suit">{sym}</span>
+        <PixelSuit suit={card.suit} className="corner-suit" />
       </span>
-      <span className="pip">{sym}</span>
+      {face ? (
+        <span className="face">
+          <FacePortrait suit={card.suit} rank={card.rank} className="portrait" />
+        </span>
+      ) : (
+        <PixelSuit suit={card.suit} className={ace ? 'pip ace' : 'pip'} />
+      )}
     </button>
   );
 }

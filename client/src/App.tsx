@@ -5,6 +5,7 @@ import { Home } from './components/Home';
 import { Lobby } from './components/Lobby';
 import { Table } from './components/Table';
 import { ChatPanel, type LocalChat } from './components/Chat';
+import { Background } from './components/Background';
 
 export interface ChatProps {
   messages: LocalChat[];
@@ -166,6 +167,7 @@ export function App() {
 
   return (
     <>
+      <Background />
       {screen}
       {view && chatOpen && (
         <ChatPanel messages={messages} mySeat={view.mySeat} onClose={() => setChatOpen(false)} onAck={handleAck} />

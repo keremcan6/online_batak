@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import type { Ack, PlayerView, Seat, SeatView, Suit, TrickCard } from '../../../shared/types';
 import type { ChatProps } from '../App';
 import { ChatButton, useRecentBySeat, type LocalChat } from './Chat';
-import { SUITS, SUIT_NAME, SUIT_SYMBOL, cardId, sortHand } from '../../../shared/cards';
+import { SUITS, SUIT_NAME, cardId, sortHand } from '../../../shared/cards';
+import { PixelSuit } from '../pixel';
 import { socket } from '../socket';
 import { CardView } from './CardView';
 import { ScoreSheet } from './ScoreSheet';
@@ -18,10 +19,8 @@ interface Props {
 type Pos = 'bottom' | 'right' | 'top' | 'left';
 const POS: Pos[] = ['bottom', 'right', 'top', 'left'];
 
-const isRed = (s: Suit) => s === 'H' || s === 'D';
-
 function SuitIcon({ suit }: { suit: Suit }) {
-  return <span className={isRed(suit) ? 'red' : 'black'}>{SUIT_SYMBOL[suit]}</span>;
+  return <PixelSuit suit={suit} className="suit-icon" title />;
 }
 
 export function Table({ view, onLeave, onAck, chat }: Props) {
@@ -103,13 +102,20 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
         {view.phase === 'trump' && myTurn && <TrumpPanel view={view} onAck={onAck} />}
 
         <div className="hand" style={{ ['--n' as string]: hand.length }}>
-          {hand.map((c) => {
+          {hand.map((c, i) => {
             const id = cardId(c);
             const ok = view.phase === 'playing' && myTurn && legal.has(id);
+            // fan the hand out in a gentle arc
+            const off = i - (hand.length - 1) / 2;
             return (
               <CardView
                 key={id}
                 card={c}
+                style={{
+                  ['--i' as string]: i,
+                  ['--fan' as string]: `${off * 1.6}deg`,
+                  ['--arc' as string]: `${off * off * 0.22}px`,
+                }}
                 playable={ok}
                 dimmed={view.phase === 'playing' && myTurn && !ok}
                 onClick={ok ? () => socket.emit('playCard', { card: id }, onAck) : undefined}

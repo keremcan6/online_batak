@@ -1,5 +1,5 @@
 import type { PlayerView } from '../../../shared/types';
-import { SUIT_SYMBOL } from '../../../shared/cards';
+import { PixelSuit } from '../pixel';
 
 export function ScoreSheet({ view, onClose }: { view: PlayerView; onClose: () => void }) {
   const names = view.seats.map((s) => s.name ?? '-');
@@ -29,9 +29,9 @@ export function ScoreSheet({ view, onClose }: { view: PlayerView; onClose: () =>
                 <tr key={h.handNo}>
                   <td className="hand-cell">
                     {h.handNo}
-                    <small className={h.trump === 'H' || h.trump === 'D' ? 'red' : ''}>
+                    <small>
                       {h.bid}
-                      {SUIT_SYMBOL[h.trump]}
+                      <PixelSuit suit={h.trump} className="suit-icon tiny" title />
                     </small>
                   </td>
                   {h.delta.map((d, i) => (
