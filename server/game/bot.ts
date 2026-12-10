@@ -1,4 +1,4 @@
-import type { BidValue, Card, Seat, Suit } from '../../shared/types';
+import type { BidValue, Card, PowerId, Seat, Suit } from '../../shared/types';
 import { SUITS } from '../../shared/cards';
 import { beats, winningEntry } from './rules';
 import type { Game } from './game';
@@ -16,8 +16,8 @@ export function chooseTrumpSuit(hand: Card[]): Suit {
   return SUITS.reduce((best, s) => (suitStrength(hand, s) > suitStrength(hand, best) ? s : best));
 }
 
-/** Rough number of tricks this hand should take with the given trump. */
-export function estimateTricks(hand: Card[], trump: Suit): number {
+/** Rough number of tricks this hand should take with the given trump (null = no-trump hand). */
+export function estimateTricks(hand: Card[], trump: Suit | null): number {
   let est = 0;
   for (const suit of SUITS) {
     const cards = bySuit(hand, suit);
@@ -31,7 +31,7 @@ export function estimateTricks(hand: Card[], trump: Suit): number {
     if (suit === trump) {
       // long trumps make small cards win too
       if (len > 3) est += (len - 3) * 0.9;
-    } else if (bySuit(hand, trump).length >= 4) {
+    } else if (trump && bySuit(hand, trump).length >= 4) {
       if (len === 0) est += 1;
       else if (len === 1) est += 0.5;
     }
@@ -41,12 +41,13 @@ export function estimateTricks(hand: Card[], trump: Suit): number {
 
 export function botBid(game: Game, seat: Seat): BidValue {
   const hand = game.hands[seat];
-  const est = Math.floor(estimateTricks(hand, chooseTrumpSuit(hand)));
+  const trump = game.modifier === 'noTrump' ? null : chooseTrumpSuit(hand);
+  const est = Math.floor(estimateTricks(hand, trump));
   return est >= game.minBid ? game.minBid : 'pass';
 }
 
 /** Cheapest card to throw away: lowest non-trump first. */
-function cheapest(cards: Card[], trump: Suit): Card {
+function cheapest(cards: Card[], trump: Suit | null): Card {
   const cost = (c: Card) => (c.suit === trump ? 100 : 0) + c.rank;
   return cards.reduce((a, b) => (cost(b) < cost(a) ? b : a));
 }
@@ -61,7 +62,7 @@ function isMaster(card: Card, game: Game, seat: Seat): boolean {
 }
 
 export function botPlay(game: Game, seat: Seat): Card {
-  const trump = game.trump!;
+  const trump = game.trump;
   const legal = game.legalFor(seat);
   if (legal.length === 1) return legal[0];
 
@@ -81,8 +82,49 @@ export function botPlay(game: Game, seat: Seat): Card {
 
   const lowestWinner = winners.reduce((a, b) => (b.rank < a.rank ? b : a));
   if (game.trick.length === 3) return lowestWinner;
-  if (winners[0].suit === trump && leadSuit !== trump) return lowestWinner;
+  if (trump && winners[0].suit === trump && leadSuit !== trump) return lowestWinner;
   const masters = winners.filter((c) => isMaster(c, game, seat));
   if (masters.length > 0) return masters.reduce((a, b) => (b.rank < a.rank ? b : a));
   return winners.reduce((a, b) => (b.rank > a.rank ? b : a));
+}
+
+export interface PowerMove {
+  power: PowerId;
+  target?: Seat;
+  card?: Card;
+}
+
+/**
+ * Simple arcade bot: at most one power per decision.
+ *  - multiplier when it looks like a good hand (bidder who expects to make it, or 3+ tricks)
+ *  - shield when it is the bidder or expects to take nothing
+ *  - swap its lowest card for a random one early in the hand
+ *  - scope just to use the slot (frees room for new powers)
+ */
+export function botPower(game: Game, seat: Seat): PowerMove | null {
+  if (!game.arcade) return null;
+  const mine = game.powers[seat];
+  if (mine.length === 0) return null;
+  const hand = game.hands[seat];
+  const trump = game.modifier === 'noTrump' ? null : (game.trump ?? chooseTrumpSuit(hand));
+  const est = estimateTricks(hand, trump);
+  const isBidder = game.highBidder === seat && game.phase !== 'bidding';
+  const opponents = ([0, 1, 2, 3] as Seat[]).filter((s) => s !== seat && game.hands[s].length > 0);
+  const random = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+
+  if (game.beforeFirstCard) {
+    if (mine.includes('multiplier') && !game.active[seat].includes('multiplier')) {
+      if ((isBidder && est >= game.highBid) || (!isBidder && est >= 3)) return { power: 'multiplier' };
+    }
+    if (mine.includes('shield') && !game.active[seat].includes('shield')) {
+      if (isBidder || est < 1) return { power: 'shield' };
+    }
+  }
+  if (mine.includes('swap') && game.phase === 'bidding' && opponents.length > 0 && hand.length > 0) {
+    return { power: 'swap', target: random(opponents), card: cheapest(hand, trump) };
+  }
+  if (mine.includes('scope') && game.phase === 'playing' && opponents.length > 0) {
+    return { power: 'scope', target: random(opponents) };
+  }
+  return null;
 }

@@ -15,15 +15,47 @@ export interface TrickCard {
   card: Card;
 }
 
+export type GameMode = 'classic' | 'arcade';
+
+/** Arcade: one random rule per hand. */
+export type ModifierId = 'double' | 'noTrump' | 'lastTrickBonus' | 'exactBonus' | 'heavyPenalty';
+
+/** Arcade: single-use power cards, 2 slots per player. */
+export type PowerId = 'shield' | 'scope' | 'multiplier' | 'swap';
+
+/** Public things that happened, used by clients for sounds and effects. */
+export type GameEventData =
+  | { kind: 'deal'; handNo: number; modifier: ModifierId | null }
+  | { kind: 'bid'; seat: Seat; value: BidValue }
+  | { kind: 'trump'; seat: Seat; suit: Suit | null }
+  | { kind: 'play'; seat: Seat; cut: boolean }
+  | { kind: 'trick'; seat: Seat; streak: number }
+  | { kind: 'handEnd'; bidder: Seat; made: boolean }
+  | { kind: 'power'; seat: Seat; power: PowerId; target?: Seat }
+  | { kind: 'powerGained'; seat: Seat; power: PowerId; reason: 'start' | 'made' | 'streak' }
+  | { kind: 'timeout'; seat: Seat };
+export type GameEvent = GameEventData & { id: number };
+
+export interface ScoreNote {
+  seat: Seat;
+  /** Turkish label, e.g. "Tam isabet +3" */
+  text: string;
+}
+
 export interface HandResult {
   handNo: number;
   bidder: Seat;
   bid: number;
-  trump: Suit;
+  /** null in a no-trump hand */
+  trump: Suit | null;
   tricks: number[];
   delta: number[];
   /** true when everyone passed and the first speaker was forced to 4 */
   forced: boolean;
+  modifier?: ModifierId | null;
+  notes?: ScoreNote[];
+  /** did the bidder make it (counts the multiplier power) */
+  made?: boolean;
 }
 
 export interface SeatView {
@@ -36,6 +68,10 @@ export interface SeatView {
   bid: BidValue | null;
   tricks: number;
   score: number;
+  /** arcade: power cards in hand (public) */
+  powers: PowerId[];
+  /** arcade: powers already active this hand (shield, multiplier) */
+  active: PowerId[];
 }
 
 export interface PlayerView {
@@ -59,6 +95,17 @@ export interface PlayerView {
   handNo: number;
   totalHands: number;
   history: HandResult[];
+  mode: GameMode;
+  modifier: ModifierId | null;
+  /** consecutive tricks won in this hand by the last trick's winner */
+  streak: { seat: Seat; count: number } | null;
+  /** last few public events (ids only grow) */
+  events: GameEvent[];
+  /** private: cards I spotted with the scope power, still in that player's hand */
+  peeks: { seat: Seat; card: Card }[];
+  /** arcade: ms left for the current turn when this view was sent, null when no timer */
+  turnMsLeft: number | null;
+  turnMsTotal: number;
 }
 
 export interface ChatMessage {
@@ -89,6 +136,8 @@ export interface ClientToServer {
   chooseTrump: (p: { suit: Suit }, ack: (r: Ack) => void) => void;
   playCard: (p: { card: string }, ack: (r: Ack) => void) => void;
   newMatch: () => void;
+  setMode: (p: { mode: GameMode }) => void;
+  usePower: (p: { power: PowerId; target?: Seat; card?: string }, ack: (r: Ack) => void) => void;
   chat: (p: { text: string }, ack: (r: Ack) => void) => void;
 }
 

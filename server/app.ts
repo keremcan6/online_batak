@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import type { Ack, BidValue, ClientToServer, Seat, ServerToClient, Suit } from '../shared/types';
+import type { Ack, BidValue, ClientToServer, PowerId, Seat, ServerToClient, Suit } from '../shared/types';
 import { parseCard } from '../shared/cards';
 import { RoomManager, type Sock } from './rooms';
 
@@ -112,6 +112,20 @@ export function createBatakServer() {
       const card = typeof p?.card === 'string' ? parseCard(p.card) : null;
       if (!room || !card) return ack({ ok: false, error: 'Geçersiz kart.' });
       ack(room.act(sock, (g, seat) => g.play(seat, card)));
+    });
+
+    sock.on('setMode', (p) => {
+      if (p?.mode === 'classic' || p?.mode === 'arcade') roomOf(sock)?.setMode(sock, p.mode);
+    });
+
+    sock.on('usePower', (p, ackRaw) => {
+      const ack = safeAck(ackRaw);
+      const room = roomOf(sock);
+      const power = p?.power as PowerId;
+      if (!room || !['shield', 'scope', 'multiplier', 'swap'].includes(power)) return ack({ ok: false, error: 'Geçersiz güç.' });
+      const target = isSeat(p?.target) ? p.target : undefined;
+      const card = typeof p?.card === 'string' ? (parseCard(p.card) ?? undefined) : undefined;
+      ack(room.usePower(sock, power, target, card));
     });
 
     sock.on('chat', (p, ackRaw) => {

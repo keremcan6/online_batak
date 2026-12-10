@@ -3,6 +3,7 @@ import type { Ack, PlayerView, Seat } from '../../../shared/types';
 import { socket } from '../socket';
 import type { ChatProps } from '../App';
 import { ChatButton } from './Chat';
+import { ModePicker, MuteButton } from './Arcade';
 
 interface Props {
   view: PlayerView;
@@ -40,6 +41,7 @@ export function Lobby({ view, onLeave, onAck, chat }: Props) {
         <div className="room-code">
           Oda <b>{view.code}</b>
         </div>
+        <MuteButton />
         <ChatButton unread={chat.unread} onClick={chat.open} />
       </div>
 
@@ -49,6 +51,8 @@ export function Lobby({ view, onLeave, onAck, chat }: Props) {
           {copied ? 'Kopyalandı ✓' : 'Linki paylaş'}
         </button>
       </div>
+
+      <ModePicker view={view} />
 
       <ul className="seat-list">
         {view.seats.map((s, i) => (

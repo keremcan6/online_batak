@@ -7,7 +7,7 @@ import { TIMINGS } from '../server/rooms';
 
 type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView; msgs: ChatMessage[]; history?: ChatMessage[] };
 
-Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150 });
+Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400 });
 
 let server: ReturnType<typeof createBatakServer>;
 let url = '';
@@ -226,5 +226,75 @@ describe('oda sunucusu', () => {
     const a = await client();
     const r = await call((ack) => a.emit('chat', { text: 'merhaba' }, ack));
     expect(r.ok).toBe(false);
+  });
+
+  it('arcade: sadece oda sahibi modu seçer, oyun arcade başlar', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Oya', token: 'token-arcade-a1' }, ack));
+    const b = await client();
+    await call((ack) => b.emit('joinRoom', { code: code!, name: 'Pelin', token: 'token-arcade-b1' }, ack));
+    b.emit('setMode', { mode: 'arcade' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(a.last?.mode).toBe('classic');
+    a.emit('setMode', { mode: 'arcade' });
+    await waitFor(() => b.last?.mode === 'arcade');
+    for (const seat of [2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name));
+    await call((ack) => a.emit('startGame', ack));
+    const v = await waitFor(() => a.last?.phase === 'bidding' && a.last);
+    expect(v.mode).toBe('arcade');
+    expect(v.modifier).not.toBeNull();
+    expect(v.seats.every((s) => s.powers.length >= 1 || s.isBot)).toBe(true);
+  });
+
+  it('arcade: süre dolunca bot oynar ve herkese duyurulur; güç kullanmak süreyi uzatmaz', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Rıza', token: 'token-timer-01' }, ack));
+    a.emit('setMode', { mode: 'arcade' });
+    for (const seat of [1, 2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.mode === 'arcade');
+    await call((ack) => a.emit('startGame', ack));
+    expect(code).toBeTruthy();
+
+    // wait until it is our turn and the timer is running
+    const mine = await waitFor(() => a.last?.turn === 0 && a.last.turnMsLeft !== null && a.last, 8000);
+    expect(mine.turnMsLeft!).toBeLessThanOrEqual(400);
+
+    // using a power must not restart the clock
+    const power = mine.seats[0].powers[0];
+    if (power === 'shield' || power === 'multiplier') {
+      const before = Date.now();
+      await call((ack) => a.emit('usePower', { power }, ack));
+      const after = await waitFor(() => a.last?.seats[0].powers.length === 0 && a.last);
+      if (after.turn === 0 && after.turnMsLeft !== null)
+        expect(after.turnMsLeft).toBeLessThanOrEqual(400 - (Date.now() - before) + 50);
+    }
+
+    const timedOut = await waitFor(() => a.last?.events.find((e) => e.kind === 'timeout' && e.seat === 0), 4000);
+    expect(timedOut).toBeTruthy();
+  });
+
+  it('arcade: dürbün bilgisi sadece kullanana gider', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Sevgi', token: 'token-scope-a1' }, ack));
+    const b = await client();
+    await call((ack) => b.emit('joinRoom', { code: code!, name: 'Tuna', token: 'token-scope-b1' }, ack));
+    a.emit('setMode', { mode: 'arcade' });
+    for (const seat of [2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.mode === 'arcade');
+    await call((ack) => a.emit('startGame', ack));
+    await waitFor(() => a.last?.phase === 'bidding');
+
+    // give seat 0 a scope power directly on the server-side game
+    const room = server.rooms.get(code!)!;
+    room.game!.powers[0] = ['scope'];
+    const r = await call((ack) => a.emit('usePower', { power: 'scope', target: 1 }, ack));
+    expect(r).toEqual({ ok: true });
+    const va = await waitFor(() => a.last?.peeks.length === 1 && a.last);
+    expect(va.peeks[0].seat).toBe(1);
+    const peeked = va.peeks[0].card;
+    expect(room.game!.hands[1].some((c) => c.suit === peeked.suit && c.rank === peeked.rank)).toBe(true);
+    const vb = await waitFor(() => b.last?.events.some((e) => e.kind === 'power' && e.power === 'scope') && b.last);
+    expect(vb.peeks).toEqual([]);
   });
 });

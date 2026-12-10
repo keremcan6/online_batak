@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ack, PlayerView, Seat, SeatView, Suit, TrickCard } from '../../../shared/types';
 import type { ChatProps } from '../App';
 import { ChatButton, useRecentBySeat, type LocalChat } from './Chat';
@@ -7,6 +7,9 @@ import { PixelSuit } from '../pixel';
 import { socket } from '../socket';
 import { CardView } from './CardView';
 import { ScoreSheet } from './ScoreSheet';
+import { Confetti, EffectsLayer, MuteButton, PowerBar, SeatPowers, TurnTimer, useGameEffects } from './Arcade';
+import { MODIFIER_INFO } from '../../../shared/arcade';
+import { play } from '../sfx';
 
 interface Props {
   view: PlayerView;
@@ -25,7 +28,10 @@ function SuitIcon({ suit }: { suit: Suit }) {
 
 export function Table({ view, onLeave, onAck, chat }: Props) {
   const [showScores, setShowScores] = useState(false);
+  const [swapTarget, setSwapTarget] = useState<Seat | null>(null);
   const bubbles = useRecentBySeat(chat.messages);
+  const fx = useGameEffects(view);
+  const arcade = view.mode === 'arcade';
   const me = view.mySeat;
   const pos = (seat: Seat): Pos => POS[(seat - me + 4) % 4];
   const myTurn = view.turn === me;
@@ -35,6 +41,16 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
 
   const showingLast = view.trick.length === 0 && view.lastTrick !== null;
   const centerCards: TrickCard[] = showingLast ? view.lastTrick!.cards : view.trick;
+
+  // leave swap-pick mode if the moment has passed
+  useEffect(() => {
+    if (swapTarget !== null && !['bidding', 'trump', 'playing'].includes(view.phase)) setSwapTarget(null);
+  }, [view.phase, swapTarget]);
+
+  const pickSwapCard = (id: string) => {
+    socket.emit('usePower', { power: 'swap', target: swapTarget!, card: id }, onAck);
+    setSwapTarget(null);
+  };
 
   const leave = () => {
     if (confirm('Oyundan çıkmak istiyor musun? Yerine bot oynayacak.')) onLeave();
@@ -47,7 +63,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
   else if (view.phase === 'playing') status = myTurn ? 'Sıra sende' : `${nameOf(view.turn)} oynuyor…`;
 
   return (
-    <div className="table">
+    <div className={`table ${fx.shake % 2 ? 'shake-a' : fx.shake ? 'shake-b' : ''}`}>
       <header className="topbar">
         <button className="btn ghost small" onClick={leave}>
           ← Çık
@@ -66,8 +82,15 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
               Koz <SuitIcon suit={view.trump} />
             </span>
           )}
+          {view.modifier === 'noTrump' && view.phase !== 'bidding' && <span className="trump-badge">Kozsuz</span>}
+          {view.modifier && (
+            <span className="mod-badge" title={MODIFIER_INFO[view.modifier].desc}>
+              {MODIFIER_INFO[view.modifier].name}
+            </span>
+          )}
         </div>
         <div className="topbar-right">
+          <MuteButton />
           <ChatButton unread={chat.unread} onClick={chat.open} />
           <button className="btn ghost small" onClick={() => setShowScores(true)}>
             Puanlar
@@ -82,6 +105,8 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
           ),
         )}
 
+        <EffectsLayer fx={fx} posOf={pos} />
+
         <div className={`trick ${showingLast ? 'collected' : ''}`}>
           {centerCards.map((tc) => (
             <CardView key={cardId(tc.card)} card={tc.card} className={`in-trick at-${pos(tc.seat)}`} />
@@ -95,8 +120,23 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
       <section className="me-area">
         <div className="me-row">
           <SeatBadge seat={me} s={view.seats[me]} view={view} position="bottom" bubble={bubbles.get(me)} />
-          <div className={`status ${myTurn ? 'mine' : ''}`}>{status}</div>
+          <div className="status-col">
+            <div className={`status ${myTurn ? 'mine' : ''}`}>{status}</div>
+            {arcade && <TurnTimer view={view} />}
+          </div>
         </div>
+
+        {arcade && swapTarget === null && <PowerBar view={view} onAck={onAck} onSwapPick={setSwapTarget} />}
+        {swapTarget !== null && (
+          <div className="panel swap-panel">
+            <span>
+              Takas: <b>{nameOf(swapTarget)}</b> oyuncusuna vereceğin kartı seç
+            </span>
+            <button className="btn small" onClick={() => setSwapTarget(null)}>
+              Vazgeç
+            </button>
+          </div>
+        )}
 
         {view.phase === 'bidding' && myTurn && <BidPanel view={view} onAck={onAck} />}
         {view.phase === 'trump' && myTurn && <TrumpPanel view={view} onAck={onAck} />}
@@ -104,7 +144,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
         <div className="hand" style={{ ['--n' as string]: hand.length }}>
           {hand.map((c, i) => {
             const id = cardId(c);
-            const ok = view.phase === 'playing' && myTurn && legal.has(id);
+            const ok = swapTarget === null && view.phase === 'playing' && myTurn && legal.has(id);
             // fan the hand out in a gentle arc
             const off = i - (hand.length - 1) / 2;
             return (
@@ -116,9 +156,15 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                   ['--fan' as string]: `${off * 1.6}deg`,
                   ['--arc' as string]: `${off * off * 0.22}px`,
                 }}
-                playable={ok}
-                dimmed={view.phase === 'playing' && myTurn && !ok}
-                onClick={ok ? () => socket.emit('playCard', { card: id }, onAck) : undefined}
+                playable={ok || swapTarget !== null}
+                dimmed={swapTarget === null && view.phase === 'playing' && myTurn && !ok}
+                onClick={
+                  swapTarget !== null
+                    ? () => pickSwapCard(id)
+                    : ok
+                      ? () => socket.emit('playCard', { card: id }, onAck)
+                      : undefined
+                }
               />
             );
           })}
@@ -170,6 +216,7 @@ function SeatBadge({
         <div className="seat-warn">{s.botStandIn ? 'bot oynuyor' : 'bağlantı yok'}</div>
       )}
       {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
+      <SeatPowers view={view} seat={seat} />
       {bubble && (
         <div key={bubble.id} className={`bubble bubble-${position}`}>
           {bubble.text}
@@ -224,11 +271,14 @@ function TrumpPanel({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void
 function HandSummary({ view }: { view: PlayerView }) {
   const h = view.history[view.history.length - 1];
   if (!h) return null;
-  const made = h.tricks[h.bidder] >= h.bid;
+  const made = h.made ?? h.tricks[h.bidder] >= h.bid;
   return (
     <div className="overlay soft">
+      {made && <Confetti />}
       <div className="modal summary">
+        {!made && <div className="stamp">BATTI!</div>}
         <h2>{view.handNo}. el bitti</h2>
+        {h.modifier && <p className="hint">El kartı: {MODIFIER_INFO[h.modifier].name}</p>}
         <p className={made ? 'good' : 'bad'}>
           {view.seats[h.bidder].name} {h.bid} ihaleyi{' '}
           {made ? `tutturdu (${h.tricks[h.bidder]} el)` : `tutturamadı, battı (${h.tricks[h.bidder]} el)`}
@@ -243,6 +293,15 @@ function HandSummary({ view }: { view: PlayerView }) {
             </li>
           ))}
         </ul>
+        {h.notes && h.notes.length > 0 && (
+          <ul className="notes">
+            {h.notes.map((n, i) => (
+              <li key={i}>
+                <b>{view.seats[n.seat].name}</b> · {n.text}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="hint">Sonraki el birazdan dağıtılıyor…</p>
       </div>
     </div>
@@ -254,8 +313,13 @@ function GameOver({ view, onLeave, onScores }: { view: PlayerView; onLeave: () =
   const top = ranked[0].score;
   const winners = ranked.filter((r) => r.score === top);
   const isHost = view.hostSeat === view.mySeat;
+  const iWon = winners.some((w) => w.seat === view.mySeat);
+  useEffect(() => {
+    play(iWon ? 'win' : 'fail');
+  }, [iWon]);
   return (
     <div className="overlay">
+      {iWon && <Confetti />}
       <div className="modal summary">
         <h2>Oyun bitti 🏆</h2>
         <p className="good">

@@ -30,16 +30,16 @@ export function nextSeat(s: Seat): Seat {
   return ((s + 1) % 4) as Seat;
 }
 
-/** Does card a beat card b, given the led suit and trump? */
-export function beats(a: Card, b: Card, leadSuit: Suit, trump: Suit): boolean {
+/** Does card a beat card b, given the led suit and trump (null = no-trump hand)? */
+export function beats(a: Card, b: Card, leadSuit: Suit, trump: Suit | null): boolean {
   if (a.suit === b.suit) return a.rank > b.rank;
-  if (a.suit === trump) return true;
-  if (b.suit === trump) return false;
+  if (trump && a.suit === trump) return true;
+  if (trump && b.suit === trump) return false;
   return a.suit === leadSuit;
 }
 
 /** The entry currently winning the (possibly partial) trick. */
-export function winningEntry(trick: TrickCard[], trump: Suit): TrickCard {
+export function winningEntry(trick: TrickCard[], trump: Suit | null): TrickCard {
   const leadSuit = trick[0].card.suit;
   return trick.reduce((best, cur) => (beats(cur.card, best.card, leadSuit, trump) ? cur : best));
 }
@@ -49,11 +49,12 @@ export function winningEntry(trick: TrickCard[], trump: Suit): TrickCard {
  *  - Leading: trump may not be led until trump is broken, unless the hand is all trumps.
  *  - Following: must follow suit; if void, must play trump; otherwise anything.
  *  - Within the allowed set, the player must beat the currently winning card if able.
+ *  - trump = null (arcade no-trump hand): no trump rules at all.
  */
-export function legalCards(hand: Card[], trick: TrickCard[], trump: Suit, trumpBroken: boolean): Card[] {
+export function legalCards(hand: Card[], trick: TrickCard[], trump: Suit | null, trumpBroken: boolean): Card[] {
   if (hand.length === 0) return [];
   if (trick.length === 0) {
-    if (!trumpBroken) {
+    if (trump && !trumpBroken) {
       const nonTrump = hand.filter((c) => c.suit !== trump);
       if (nonTrump.length > 0) return nonTrump;
     }
@@ -63,7 +64,7 @@ export function legalCards(hand: Card[], trick: TrickCard[], trump: Suit, trumpB
   const winning = winningEntry(trick, trump).card;
 
   let allowed = hand.filter((c) => c.suit === leadSuit);
-  if (allowed.length === 0) allowed = hand.filter((c) => c.suit === trump);
+  if (allowed.length === 0 && trump) allowed = hand.filter((c) => c.suit === trump);
   if (allowed.length === 0) return hand; // no lead suit, no trump: discard anything
 
   const higher = allowed.filter((c) => beats(c, winning, leadSuit, trump));

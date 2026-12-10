@@ -219,3 +219,61 @@ export function FacePortrait({ suit, rank, className }: { suit: Suit; rank: numb
     />
   );
 }
+
+// ---------- power icons (original pixel art) ----------
+
+const POWER_ROWS: Record<string, string[]> = {
+  shield: [
+    '.kkkkkkk.',
+    'kwwwkbbbk',
+    'kwwwkbbbk',
+    'kwwwkbbbk',
+    'kkkkkkkkk',
+    'kbbbkwwwk',
+    '.kbbkwwk.',
+    '..kbkwk..',
+    '...kkk...',
+  ],
+  scope: [
+    '.........',
+    '..kkkkk..',
+    '.kwwwwwk.',
+    'kwwbbbwwk',
+    'kwwbkbwwk',
+    'kwwbbbwwk',
+    '.kwwwwwk.',
+    '..kkkkk..',
+    '.........',
+  ],
+  multiplier: [
+    '...........',
+    'o...o..ooo.',
+    '.o.o..o...o',
+    '..o......o.',
+    '.o.o....o..',
+    'o...o..o...',
+    '......ooooo',
+    '...........',
+  ],
+  swap: [
+    '..g......',
+    '.gg......',
+    'ggggggg..',
+    '.gg......',
+    '..g...r..',
+    '......rr.',
+    '..rrrrrrr',
+    '......rr.',
+    '......r..',
+  ],
+};
+
+export function PowerIcon({ power, className }: { power: string; className?: string }) {
+  return (
+    <PixelArt
+      rows={POWER_ROWS[power] ?? POWER_ROWS.scope}
+      className={`picon ${className ?? ''}`}
+      palette={{ k: '#1c272b', w: '#f7f3ea', b: '#1b8ee0', o: '#f6c140', g: '#45b35a', r: '#e4393b' }}
+    />
+  );
+}

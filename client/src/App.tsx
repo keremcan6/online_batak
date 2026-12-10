@@ -6,6 +6,7 @@ import { Lobby } from './components/Lobby';
 import { Table } from './components/Table';
 import { ChatPanel, type LocalChat } from './components/Chat';
 import { Background } from './components/Background';
+import { play } from './sfx';
 
 export interface ChatProps {
   messages: LocalChat[];
@@ -31,6 +32,8 @@ export function App() {
   const [messages, setMessages] = useState<LocalChat[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [seenId, setSeenId] = useState(0);
+  const mySeatRef = useRef<number | null>(null);
+  mySeatRef.current = view?.mySeat ?? null;
   /** room we want to be in; re-joined automatically after a reconnect */
   const wanted = useRef<{ code: string; name: string } | null>(
     codeFromUrl() && storage.name ? { code: codeFromUrl(), name: storage.name } : null,
@@ -96,7 +99,10 @@ export function App() {
     };
     const onDisconnect = () => setConnected(false);
     const onState = (v: PlayerView) => setView(v);
-    const onChat = (m: ChatMessage) => setMessages((list) => [...list.slice(-49), { ...m, at: Date.now() }]);
+    const onChat = (m: ChatMessage) => {
+      if (m.seat !== mySeatRef.current) play('chat');
+      setMessages((list) => [...list.slice(-49), { ...m, at: Date.now() }]);
+    };
     const onHistory = (list: ChatMessage[]) => {
       setMessages(list.map((m) => ({ ...m, at: 0 })));
       // history loaded on (re)join counts as read

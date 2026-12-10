@@ -1,8 +1,19 @@
 import type { Server, Socket } from 'socket.io';
-import { CHAT_MAX_LENGTH, type Ack, type ChatMessage, type ClientToServer, type PlayerView, type Seat, type ServerToClient } from '../shared/types';
-import { cardId } from '../shared/cards';
+import {
+  CHAT_MAX_LENGTH,
+  type Ack,
+  type Card,
+  type ChatMessage,
+  type ClientToServer,
+  type GameMode,
+  type PlayerView,
+  type PowerId,
+  type Seat,
+  type ServerToClient,
+} from '../shared/types';
+import { cardId, sameCard } from '../shared/cards';
 import { Game, MAX_BID } from './game/game';
-import { botBid, botPlay, chooseTrumpSuit } from './game/bot';
+import { botBid, botPlay, botPower, chooseTrumpSuit } from './game/bot';
 
 export type IO = Server<ClientToServer, ServerToClient>;
 export type Sock = Socket<ClientToServer, ServerToClient>;
@@ -17,6 +28,8 @@ export const TIMINGS = {
   handEnd: 7_000,
   /** delete a room after it has had no connected humans for this long */
   emptyRoom: 15 * 60_000,
+  /** arcade: time a human has for each move before a bot moves for them */
+  turn: 15_000,
 };
 // Speed everything up for local testing: BATAK_FAST=1 npm start
 if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 100, handEnd: 600, reconnectGrace: 3000 });
@@ -45,11 +58,15 @@ export class Room {
   seats: (SeatInfo | null)[] = [null, null, null, null];
   hostToken: string | null = null;
   game: Game | null = null;
+  mode: GameMode = 'classic';
   chat: ChatMessage[] = [];
   private chatId = 0;
   private chatTimes = new Map<Seat, number[]>();
   private actionTimer?: NodeJS.Timeout;
   private emptyTimer?: NodeJS.Timeout;
+  /** identifies the current human turn so the deadline survives unrelated updates */
+  private turnKey = '';
+  private turnDeadline = 0;
 
   constructor(
     readonly code: string,
@@ -175,9 +192,19 @@ export class Room {
     if (!this.isHost(sock)) return { ok: false, error: 'Oyunu sadece oda sahibi başlatabilir.' };
     if (this.game && this.game.phase !== 'gameOver') return { ok: false, error: 'Oyun zaten sürüyor.' };
     if (this.seats.some((s) => s === null)) return { ok: false, error: 'Dört koltuk dolmadan oyun başlamaz. Bot ekleyebilirsiniz.' };
-    this.game = new Game({ dealer: Math.floor(Math.random() * 4) as Seat });
+    this.game = new Game({ dealer: Math.floor(Math.random() * 4) as Seat, mode: this.mode });
     this.update();
     return { ok: true };
+  }
+
+  setMode(sock: Sock, mode: GameMode): void {
+    if (!this.isHost(sock) || this.game) return;
+    this.mode = mode;
+    this.update();
+  }
+
+  usePower(sock: Sock, power: PowerId, target?: Seat, card?: Card): Ack {
+    return this.act(sock, (g, seat) => g.usePower(seat, power, { target, card }));
   }
 
   newMatch(sock: Sock): void {
@@ -234,10 +261,28 @@ export class Room {
     return !!s && (s.isBot || s.standIn);
   }
 
-  /** Schedule whatever the server must do on its own: bot moves, next deal. */
+  /** Let a bot make the move for `seat` (a bot seat, a stand-in, or a human who timed out). */
+  private botMove(g: Game, seat: Seat, withPowers: boolean): void {
+    if (withPowers) {
+      const pm = botPower(g, seat);
+      if (pm) g.usePower(seat, pm.power, { target: pm.target, card: pm.card });
+    }
+    if (g.phase === 'bidding') g.bid(seat, botBid(g, seat));
+    else if (g.phase === 'trump') g.chooseTrump(seat, chooseTrumpSuit(g.hands[seat]));
+    else if (g.phase === 'playing') g.play(seat, botPlay(g, seat));
+  }
+
+  private currentTurnKey(g: Game): string {
+    const spoken = g.bids.filter((b) => b !== null).length;
+    return `${g.handNo}|${g.phase}|${g.turn}|${spoken}|${g.played.length}`;
+  }
+
+  /** Schedule whatever the server must do on its own: bot moves, turn timeouts, next deal. */
   private schedule(): void {
     clearTimeout(this.actionTimer);
     const g = this.game;
+    const humanTurn = !!g && ['bidding', 'trump', 'playing'].includes(g.phase) && !this.isBotControlled(g.turn);
+    if (!g || !humanTurn || !g.arcade) this.turnKey = '';
     if (!g) return;
 
     if (g.phase === 'handEnd') {
@@ -247,29 +292,49 @@ export class Room {
       }, TIMINGS.handEnd);
       return;
     }
-    if (g.phase === 'gameOver' || !this.isBotControlled(g.turn)) return;
+    if (g.phase === 'gameOver') return;
 
-    const justFinishedTrick = g.phase === 'playing' && g.trick.length === 0 && g.lastTrick !== null;
-    const delay = TIMINGS.botThink + (justFinishedTrick ? TIMINGS.afterTrick : 0);
-    this.actionTimer = setTimeout(() => {
-      const seat = g.turn;
-      if (this.game !== g || !this.isBotControlled(seat)) return;
-      if (g.phase === 'bidding') g.bid(seat, botBid(g, seat));
-      else if (g.phase === 'trump') g.chooseTrump(seat, chooseTrumpSuit(g.hands[seat]));
-      else if (g.phase === 'playing') g.play(seat, botPlay(g, seat));
-      this.update();
-    }, delay);
+    if (this.isBotControlled(g.turn)) {
+      const justFinishedTrick = g.phase === 'playing' && g.trick.length === 0 && g.lastTrick !== null;
+      const delay = TIMINGS.botThink + (justFinishedTrick ? TIMINGS.afterTrick : 0);
+      this.actionTimer = setTimeout(() => {
+        const seat = g.turn;
+        if (this.game !== g || !this.isBotControlled(seat)) return;
+        this.botMove(g, seat, true);
+        this.update();
+      }, delay);
+      return;
+    }
+
+    if (g.arcade) {
+      const key = this.currentTurnKey(g);
+      if (key !== this.turnKey) {
+        this.turnKey = key;
+        this.turnDeadline = Date.now() + TIMINGS.turn;
+      }
+      this.actionTimer = setTimeout(
+        () => {
+          if (this.game !== g || this.currentTurnKey(g) !== key) return;
+          const seat = g.turn;
+          g.logTimeout(seat);
+          this.botMove(g, seat, false);
+          this.update();
+        },
+        Math.max(0, this.turnDeadline - Date.now()),
+      );
+    }
   }
 
   // ---------- broadcasting ----------
 
   update(): void {
+    // schedule first so the views carry the current turn deadline
+    this.schedule();
     for (const seat of SEATS) {
       const info = this.seats[seat];
       if (!info?.socketId) continue;
       this.io.to(info.socketId).emit('state', this.viewFor(seat));
     }
-    this.schedule();
     this.checkEmpty();
   }
 
@@ -305,6 +370,8 @@ export class Room {
           bid: g ? g.bids[i] : null,
           tricks: g ? g.tricksWon[i] : 0,
           score: g ? g.scores[i] : 0,
+          powers: g ? [...g.powers[i]] : [],
+          active: g ? [...g.active[i]] : [],
         };
       }),
       hand: g ? g.hands[seat] : [],
@@ -321,6 +388,14 @@ export class Room {
       handNo: g?.handNo ?? 0,
       totalHands: g?.totalHands ?? 11,
       history: g?.history ?? [],
+      mode: g?.mode ?? this.mode,
+      modifier: g?.modifier ?? null,
+      streak: g?.streak ?? null,
+      events: g?.events ?? [],
+      // only cards that are still in that player's hand
+      peeks: g ? g.peeks[seat].filter((p) => g.hands[p.seat].some((c) => sameCard(c, p.card))) : [],
+      turnMsLeft: this.turnKey ? Math.max(0, this.turnDeadline - Date.now()) : null,
+      turnMsTotal: TIMINGS.turn,
     };
   }
 }

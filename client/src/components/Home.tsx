@@ -82,6 +82,14 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
           <li>Diğerleri aldığı el kadar yazar; hiç el alamayan ihale kadar eksi yazar.</li>
           <li>11 el sonunda en yüksek puan kazanır.</li>
         </ul>
+        <p className="rules-sub">Arcade modu</p>
+        <ul>
+          <li>Her elin başında bir el kartı çekilir: Çifte Puan, Kozsuz El, Son El Bonusu, Tam İsabet veya Ağır Ceza.</li>
+          <li>Herkes 1 güçle başlar (en fazla 2). İhaleyi tutturan ya da üst üste 3 el alan yeni güç kazanır.</li>
+          <li>Kalkan: eksi puanı siler. Çarpan: aldığın eller 2 sayılır. İkisi de ilk karttan önce açılır.</li>
+          <li>Dürbün: rakibin bir kartını görürsün. Takas: bir kartını rakibin rastgele bir kartıyla değişirsin.</li>
+          <li>Her hamle için 15 saniye var; süre dolarsa senin yerine bot oynar.</li>
+        </ul>
       </details>
     </div>
   );

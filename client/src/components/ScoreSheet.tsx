@@ -31,7 +31,7 @@ export function ScoreSheet({ view, onClose }: { view: PlayerView; onClose: () =>
                     {h.handNo}
                     <small>
                       {h.bid}
-                      <PixelSuit suit={h.trump} className="suit-icon tiny" title />
+                      {h.trump ? <PixelSuit suit={h.trump} className="suit-icon tiny" title /> : ' kozsuz'}
                     </small>
                   </td>
                   {h.delta.map((d, i) => (
