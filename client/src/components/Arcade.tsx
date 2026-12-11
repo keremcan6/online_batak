@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Ack, GameEvent, GameMode, PlayerView, PowerId, Seat } from '../../../shared/types';
-import { CHARM_INFO, MODIFIER_INFO, POWER_INFO } from '../../../shared/arcade';
+import type { Ack, BagId, GameEvent, GameMode, PlayerView, PowerId, Seat } from '../../../shared/types';
+import { BAG_INFO, BOSS_INFO, CHARM_INFO, MODIFIER_INFO, POWER_INFO } from '../../../shared/arcade';
 import { rankLabel } from '../../../shared/cards';
 import { PixelSuit, PowerIcon } from '../pixel';
 import { isMuted, onMuteChange, play, setMuted } from '../sfx';
@@ -89,7 +89,9 @@ export function useGameEffects(view: PlayerView) {
     switch (e.kind) {
       case 'deal':
         play('deal');
-        if (viewRef.current.finalHand) {
+        if (e.boss) {
+          showBig({ title: `PATRON: ${BOSS_INFO[e.boss].name}`, sub: BOSS_INFO[e.boss].desc, tone: 'streak' });
+        } else if (viewRef.current.finalHand) {
           showBig({
             title: 'FİNAL ELİ',
             sub: `Bütün puanlar ×2${e.modifier ? ' · ' + MODIFIER_INFO[e.modifier].name : ''}`,
@@ -159,11 +161,15 @@ export function useGameEffects(view: PlayerView) {
         break;
       case 'charm': {
         const label =
-          e.charm === 'snowball' || e.charm === 'longArm'
-            ? '!'
-            : e.charm === 'raider'
-              ? ' +1 altın'
-              : ' +1';
+          e.charm === 'raider'
+            ? ' +1 altın'
+            : e.charm === 'diamondMaster'
+              ? ' +2 altın'
+              : e.charm === 'dice' || e.charm === 'lastAct'
+                ? ' +2'
+                : ['royal', 'lowly', 'cutter', 'heartLove', 'spadeOath', 'clubFox', 'smallFry', 'family', 'trumpRain'].includes(e.charm)
+                  ? ' +1'
+                  : '!';
         addFloat(e.seat, `${CHARM_INFO[e.charm].name.toUpperCase()}${label}`, 'gain');
         if (e.charm === 'longArm') addLine(`${name(e.seat)} Uzun Kol kullandı (renge uymadı)`, 'warn');
         break;
@@ -474,6 +480,31 @@ export function Confetti() {
           }}
         />
       ))}
+    </div>
+  );
+}
+
+/** Lobby (arcade): every player picks a starting bag. */
+export function BagPicker({ view }: { view: PlayerView }) {
+  if (view.mode !== 'arcade') return null;
+  const mine = view.seats[view.mySeat].bag;
+  return (
+    <div className="bag-picker">
+      <p className="rules-sub">Başlangıç çantan</p>
+      <div className="bag-opts">
+        {(Object.keys(BAG_INFO) as BagId[]).map((b) => (
+          <button
+            key={b}
+            className={`bag-opt ${mine === b ? 'on' : ''}`}
+            aria-pressed={mine === b}
+            onClick={() => socket.emit('setBag', { bag: b })}
+          >
+            <b>{BAG_INFO[b].name}</b>
+            <small>{BAG_INFO[b].desc}</small>
+          </button>
+        ))}
+      </div>
+      <p className="hint">Botlar rastgele seçer.</p>
     </div>
   );
 }

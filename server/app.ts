@@ -1,5 +1,5 @@
 import express from 'express';
-import { CHARM_INFO, POWER_INFO } from '../shared/arcade';
+import { BAG_INFO, CHARM_INFO, POWER_INFO, SEAL_INFO } from '../shared/arcade';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -119,6 +119,10 @@ export function createBatakServer() {
       if (p?.mode === 'classic' || p?.mode === 'arcade') roomOf(sock)?.setMode(sock, p.mode);
     });
 
+    sock.on('setBag', (p) => {
+      if (typeof p?.bag === 'string' && Object.hasOwn(BAG_INFO, p.bag)) roomOf(sock)?.setBag(sock, p.bag);
+    });
+
     sock.on('setAuto', (p) => {
       if (typeof p?.on === 'boolean') roomOf(sock)?.setAuto(sock, p.on);
     });
@@ -144,7 +148,11 @@ export function createBatakServer() {
         case 'sell':
           if (typeof p.charm !== 'string' || !Object.hasOwn(CHARM_INFO, p.charm)) return ack({ ok: false, error: 'Geçersiz tılsım.' });
           return ack(room.shopAction(sock, { action: 'sell', charm: p.charm }));
+        case 'seal':
+          if (typeof p.seal !== 'string' || !Object.hasOwn(SEAL_INFO, p.seal)) return ack({ ok: false, error: 'Geçersiz mühür.' });
+          return ack(room.shopAction(sock, { action: 'seal', seal: p.seal }));
         case 'buyPower':
+        case 'buyZodiac':
         case 'reroll':
         case 'ready':
           return ack(room.shopAction(sock, { action: p.action }));

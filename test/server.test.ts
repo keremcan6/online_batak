@@ -366,4 +366,28 @@ describe('oda sunucusu', () => {
     await waitFor(() => a.last?.seats[0].auto === false);
     expect(server.rooms.get(code!)).toBeTruthy();
   });
+
+  it('çanta lobide seçilir; kör masada kapalı kartlar istemciye hiç gitmez', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Zehra', token: 'token-bag-a001' }, ack));
+    a.emit('setMode', { mode: 'arcade' });
+    a.emit('setBag', { bag: 'esnaf' });
+    a.emit('setBag', { bag: 'constructor' } as never);
+    for (const seat of [1, 2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.seats[0].bag === 'esnaf');
+    await call((ack) => a.emit('startGame', ack));
+    const v = await waitFor(() => a.last?.phase === 'bidding' && a.last);
+    expect(v.seats[0].gold).toBe(6);
+
+    const g = server.rooms.get(code!)!.game!;
+    g.setReady(0);
+    g.boss = 'blind';
+    g.phase = 'bidding';
+    g.hidden[0] = g.hands[0].slice(0, 6);
+    server.rooms.get(code!)!.update();
+    const blind = await waitFor(() => a.last?.hiddenCards === 6 && a.last);
+    expect(blind.hand).toHaveLength(g.hands[0].length - 6);
+    const ids = new Set([...blind.hand.map((c) => c.suit + c.rank), ...blind.legal]);
+    for (const h of g.hidden[0]) expect(ids.has(h.suit + h.rank)).toBe(false);
+  });
 });

@@ -647,6 +647,9 @@ input:focus {
   width: 100%;
   height: auto;
 }
+.card[aria-disabled] {
+  cursor: help;
+}
 .card:disabled {
   opacity: 1;
 }
@@ -2030,4 +2033,147 @@ table.scores tfoot td {
   .seat-left .tip:hover::after {
     translate: 0 0;
   }
+}
+
+/* ---------- v3: bosses, bags, seals, zodiac ---------- */
+.card.back {
+  background:
+    repeating-linear-gradient(45deg, #2b5d8a 0 6px, #234d73 6px 12px);
+  border: 3px solid var(--card);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+.mod-badge.boss {
+  background: #6b2fa0;
+  box-shadow: 0 3px 0 #3c1660;
+}
+.zodiac-chip,
+.seal-chip,
+.cap-chip {
+  font-size: 0.9rem;
+  border-radius: 6px;
+  padding: 0 0.4rem;
+  border: 2px solid;
+  white-space: nowrap;
+}
+.zodiac-chip {
+  border-color: #4fc3f7;
+  color: #aee6ff;
+  background: #16303d;
+}
+.seal-chip {
+  border-color: #b57cff;
+  color: #e2ccff;
+  background: #2c1c45;
+}
+.cap-chip {
+  border-color: var(--panel-edge);
+  background: var(--panel-2);
+}
+.cap-chip.full {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.offer.zodiac {
+  border-color: #4fc3f7;
+  background: linear-gradient(180deg, #16303d, var(--panel-2));
+}
+.zodiac-star {
+  font-size: 1.6rem;
+  color: #aee6ff;
+  line-height: 1;
+}
+.offer .rarity.zodiac {
+  color: #aee6ff;
+}
+.seal-pick {
+  background: #2c1c45;
+  border: 2px solid #b57cff;
+  border-radius: 10px;
+  padding: 0.4rem 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.seal-pick p {
+  margin: 0 0 0.35rem;
+}
+.seal-pick .row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.seal-btn {
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  background: #4b3b6e;
+  border-color: #b57cff;
+}
+.seal-btn small {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.bag-picker {
+  margin: 0.6rem 0;
+}
+.bag-opts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.4rem;
+}
+.bag-opt {
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.4rem 0.55rem;
+  background: var(--panel);
+  border: 2px solid var(--panel-edge);
+  border-radius: 9px;
+  box-shadow: 0 3px 0 var(--panel-shadow);
+  cursor: pointer;
+}
+.bag-opt small {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.05;
+}
+.bag-opt.on {
+  border-color: var(--gold);
+  background: #3a3320;
+}
+.bag-opt.on b {
+  color: var(--gold);
+}
+
+/* hover explanation for golden / bomb / scepter / blind cards */
+.me-area {
+  position: relative;
+}
+.card-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 0.2rem);
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(92vw, 420px);
+  padding: 0.35rem 0.6rem;
+  background: #10181b;
+  color: var(--ink);
+  border: 2px solid var(--gold);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 #000;
+  font-size: 1rem;
+  line-height: 1.15;
+  text-align: center;
+  pointer-events: none;
+  z-index: 60;
+  animation: hint-in 0.12s ease-out;
+}
+@keyframes hint-in {
+  from { opacity: 0; translate: -50% 4px; }
 }

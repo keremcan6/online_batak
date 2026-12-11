@@ -1,4 +1,4 @@
-import type { CharmId, ModifierId, PowerId } from './types';
+import type { BagId, BossId, CharmId, ModifierId, PowerId, SealId, ZodiacId } from './types';
 
 export const MODIFIER_INFO: Record<ModifierId, { name: string; desc: string }> = {
   double: { name: 'Çifte Puan', desc: 'Bu elde bütün puanlar ×2' },
@@ -59,6 +59,75 @@ export const CHARM_INFO: Record<CharmId, { name: string; desc: string; price: nu
   sixthSense: { name: 'Altıncı His', desc: 'Her elin başında senden sonra oynayanın bir kartını görürsün.', price: 5, rarity: 'rare' },
   hunter: { name: 'Avcı', desc: 'Her kesişin sayılır; 5 kesişte bedava güç.', price: 4, rarity: 'common' },
   raider: { name: 'Yağmacı', desc: 'Kestiğin oyuncudan 1 altın alırsın.', price: 4, rarity: 'common' },
+  heartLove: { name: 'Kupa Sevdası', desc: 'Kupa ile aldığın her el +1 puan.', price: 4, rarity: 'common' },
+  spadeOath: { name: 'Maça Yemini', desc: 'Maça ile aldığın her el +1 puan.', price: 4, rarity: 'common' },
+  clubFox: { name: 'Sinek Kurnazı', desc: 'Sinek ile aldığın her el +1 puan.', price: 4, rarity: 'common' },
+  diamondMaster: { name: 'Karo Ustası', desc: 'Karo ile her kesişin +2 altın.', price: 3, rarity: 'common' },
+  smallFry: { name: 'Küçük Balık', desc: '10 ve altı bir kartla aldığın her el +1 puan.', price: 4, rarity: 'common' },
+  family: { name: 'Aile Sofrası', desc: 'Dört kartı da aynı renk olan eli alırsan +1 puan.', price: 5, rarity: 'rare' },
+  trumpRain: { name: 'Koz Yağmuru', desc: 'İçinde 2 ya da daha çok koz olan eli alırsan +1 puan.', price: 4, rarity: 'common' },
+  lastAct: { name: 'Son Perde', desc: '13. eli alırsan +2 puan.', price: 3, rarity: 'common' },
+  candle: { name: 'Mum', desc: 'Her el sonunda 3, sonra 2, sonra 1 puan verir ve söner.', price: 4, rarity: 'common' },
+  purse: { name: 'Kese', desc: 'El sonunda elindeki her 5 altın için +1 puan (en fazla +2).', price: 4, rarity: 'common' },
+  warmUp: {
+    name: 'Isınma',
+    desc: 'Eksi yazmadığın her el değeri kadar puan verir ve büyür (1→3). Eksi yazınca sıfırlanır.',
+    price: 5,
+    rarity: 'common',
+  },
+  dice: { name: 'Zar', desc: 'Aldığın her elde 1/4 şansla +2 puan.', price: 4, rarity: 'common' },
+};
+
+/** Charms with a running value worth showing on the chip. */
+export function charmValueLabel(id: CharmId, value: number): string | null {
+  switch (id) {
+    case 'snowball':
+    case 'candle':
+    case 'warmUp':
+      return `+${value}`;
+    case 'insurance':
+      return `${value}×`;
+    case 'longArm':
+      return value > 0 ? 'hazır' : 'kullanıldı';
+    case 'hunter':
+      return `${value}/5`;
+    default:
+      return null;
+  }
+}
+
+export const BOSS_INFO: Record<BossId, { name: string; desc: string }> = {
+  silent: { name: 'Sessiz Masa', desc: 'Bu elde kimse güç kullanamaz.' },
+  heavyTrump: { name: 'Ağır Koz', desc: 'İlk 3 el kozsuz oynanır, koz 4. elden sonra sayılır.' },
+  blind: { name: 'Kör Masa', desc: 'İhale ve koz seçimi sırasında 6 kartın kapalı. İlk kartta açılır.' },
+};
+export const BOSS_HANDS = [4, 8];
+export const BOSS_GOLD = 3;
+
+export const SEAL_INFO: Record<SealId, { name: string; desc: string }> = {
+  wideShop: { name: 'Geniş Tezgâh', desc: 'Markette her zaman 1 tılsım daha çıkar.' },
+  savings: { name: 'Birikim', desc: 'Faiz tavanın +1.' },
+  haggle: { name: 'Usta Pazarlık', desc: 'Yenileme 1 altın ucuz.' },
+  armory: { name: 'Cephane', desc: '+1 güç slotu (en fazla 3).' },
+  treasure: { name: 'Hazine', desc: 'Hemen 6 altın.' },
+};
+
+export const ZODIAC_INFO: Record<ZodiacId, { name: string; desc: string }> = {
+  cut: { name: 'Koç', desc: 'Her kesişin seviye başına +1 tılsım puanı.' },
+  made: { name: 'Aslan', desc: 'İhaleyi tutturduğunda seviye başına +1 tılsım puanı.' },
+  low: { name: 'Başak', desc: '2–6 ile aldığın her el seviye başına +1 tılsım puanı.' },
+};
+export const ZODIAC_MAX = 2;
+export function zodiacPrice(level: number): number {
+  return 3 + level * 2;
+}
+
+export const BAG_INFO: Record<BagId, { name: string; desc: string }> = {
+  none: { name: 'Çantasız', desc: 'Rastgele bir güçle başlarsın.' },
+  esnaf: { name: 'Esnaf', desc: '6 altınla başlarsın.' },
+  kahin: { name: 'Kâhin', desc: 'Dürbün ve Altıncı His ile başlarsın.' },
+  savasci: { name: 'Savaşçı', desc: 'Kesici tılsımıyla başlarsın ama puanın −3’ten başlar.' },
+  kumarbaz: { name: 'Kumarbaz', desc: 'Rastgele bir nadir tılsımla başlarsın, başlangıç gücün yok.' },
 };
 
 export const CHARM_SLOTS = 4;

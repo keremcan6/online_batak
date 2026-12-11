@@ -20,7 +20,7 @@ import {
   useGameEffects,
   type CardPick,
 } from './Arcade';
-import { MODIFIER_INFO } from '../../../shared/arcade';
+import { BAG_INFO, BOSS_INFO, MODIFIER_INFO, POWER_INFO } from '../../../shared/arcade';
 import { play } from '../sfx';
 
 interface Props {
@@ -41,6 +41,7 @@ function SuitIcon({ suit }: { suit: Suit }) {
 export function Table({ view, onLeave, onAck, chat }: Props) {
   const [showScores, setShowScores] = useState(false);
   const [pick, setPick] = useState<CardPick | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
   const bubbles = useRecentBySeat(chat.messages);
   const fx = useGameEffects(view);
   const arcade = view.mode === 'arcade';
@@ -68,6 +69,19 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
   const isScepter = (card: { suit: string; rank: number }) =>
     (view.scepter && view.scepter.suit === card.suit && view.scepter.rank === card.rank) ||
     view.sceptersPlayed.includes(cardId(card as never));
+
+  // hover explanations for special cards
+  const cardTip = (card: { suit: string; rank: number }): string | undefined => {
+    const parts: string[] = [];
+    const sp = view.special;
+    if (sp && sp.suit === card.suit && sp.rank === card.rank && (view.modifier === 'golden' || view.modifier === 'bomb')) {
+      const m = MODIFIER_INFO[view.modifier];
+      parts.push(`${view.modifier === 'bomb' ? '💣' : '★'} ${m.name}: ${m.desc}`);
+    }
+    if (isScepter(card)) parts.push(`♛ ${POWER_INFO.scepter.name}: ${POWER_INFO.scepter.desc}`);
+    return parts.length ? parts.join(' · ') : undefined;
+  };
+  useEffect(() => setHint(null), [view.phase, view.trick.length, view.hand.length]);
 
   const leave = () => {
     if (confirm('Oyundan çıkmak istiyor musun? Yerine bot oynayacak.')) onLeave();
@@ -101,6 +115,12 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
           )}
           {view.modifier === 'noTrump' && view.phase !== 'bidding' && <span className="trump-badge">Kozsuz</span>}
           {view.finalHand && <span className="mod-badge final">FİNAL ×2</span>}
+          {view.boss && (
+            <span className="mod-badge boss" title={BOSS_INFO[view.boss].desc}>
+              Patron: {BOSS_INFO[view.boss].name}
+            </span>
+          )}
+          {view.noTrumpTricksLeft > 0 && <span className="trump-badge">Koz {view.noTrumpTricksLeft} el sonra</span>}
           {view.modifier && (
             <span className="mod-badge" title={MODIFIER_INFO[view.modifier].desc}>
               {MODIFIER_INFO[view.modifier].name}
@@ -142,6 +162,8 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                   ? `special-${view.modifier === 'bomb' ? 'bomb' : 'golden'}`
                   : ''
               } ${view.sceptersPlayed.includes(cardId(tc.card)) ? 'scepter' : ''}`}
+              tip={cardTip(tc.card)}
+              onHint={setHint}
             />
           ))}
           {showingLast && view.phase === 'playing' && (
@@ -183,7 +205,8 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
         {view.phase === 'bidding' && myTurn && <BidPanel view={view} onAck={onAck} />}
         {view.phase === 'trump' && myTurn && <TrumpPanel view={view} onAck={onAck} />}
 
-        <div className="hand" style={{ ['--n' as string]: hand.length }}>
+        {hint && <div className="card-hint">{hint}</div>}
+        <div className="hand" style={{ ['--n' as string]: hand.length + view.hiddenCards }}>
           {hand.map((c, i) => {
             const id = cardId(c);
             const ok = swapTarget === null && view.phase === 'playing' && myTurn && legal.has(id);
@@ -201,6 +224,8 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                   ['--arc' as string]: `${off * off * 0.22}px`,
                 }}
                 className={[special ? `special-${special}` : '', isScepter(c) ? 'scepter' : ''].join(' ')}
+                tip={cardTip(c)}
+                onHint={setHint}
                 playable={ok || swapTarget !== null}
                 dimmed={swapTarget === null && view.phase === 'playing' && myTurn && !ok}
                 onClick={
@@ -213,6 +238,16 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
               />
             );
           })}
+          {Array.from({ length: view.hiddenCards }, (_, i) => (
+            <div
+              key={'hid' + i}
+              className="card back"
+              title="Kör Masa: ilk kart atılınca açılır"
+              onMouseEnter={() => setHint('🙈 Kör Masa: bu kartı ihale ve koz seçimi bitip ilk kart atılınca göreceksin.')}
+              onMouseLeave={() => setHint(null)}
+              style={{ ['--i' as string]: hand.length + i }}
+            />
+          ))}
         </div>
       </section>
 
@@ -262,6 +297,11 @@ function SeatBadge({
       )}
       {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
       {s.auto && !s.isBot && <div className="seat-bot">🤖 otomatik</div>}
+      {view.mode === 'arcade' && s.bag !== 'none' && position !== 'bottom' && (
+        <div className="seat-bot" title={BAG_INFO[s.bag].desc}>
+          {BAG_INFO[s.bag].name}
+        </div>
+      )}
       {position !== 'bottom' && <SeatCharms view={view} seat={seat} />}
       <SeatPowers view={view} seat={seat} />
       {bubble && (

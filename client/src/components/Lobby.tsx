@@ -3,7 +3,7 @@ import type { Ack, PlayerView, Seat } from '../../../shared/types';
 import { socket } from '../socket';
 import type { ChatProps } from '../App';
 import { ChatButton } from './Chat';
-import { ModePicker, MuteButton } from './Arcade';
+import { BagPicker, ModePicker, MuteButton } from './Arcade';
 
 interface Props {
   view: PlayerView;
@@ -53,6 +53,7 @@ export function Lobby({ view, onLeave, onAck, chat }: Props) {
       </div>
 
       <ModePicker view={view} />
+      <BagPicker view={view} />
 
       <ul className="seat-list">
         {view.seats.map((s, i) => (
