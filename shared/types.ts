@@ -18,7 +18,47 @@ export interface TrickCard {
 export type GameMode = 'classic' | 'arcade';
 
 /** Arcade: one random rule per hand. */
-export type ModifierId = 'double' | 'noTrump' | 'lastTrickBonus' | 'exactBonus' | 'heavyPenalty';
+export type ModifierId =
+  | 'double'
+  | 'noTrump'
+  | 'lastTrickBonus'
+  | 'exactBonus'
+  | 'heavyPenalty'
+  | 'golden'
+  | 'bomb';
+
+/** Arcade: match-long passive charms bought in the shop between hands. */
+export type CharmId =
+  | 'royal'
+  | 'lowly'
+  | 'cutter'
+  | 'merchant'
+  | 'piggy'
+  | 'snowball'
+  | 'insurance'
+  | 'pocket'
+  | 'streaker'
+  | 'trumpCounter';
+
+export interface CharmState {
+  id: CharmId;
+  /** snowball: current payout, insurance: uses left */
+  value: number;
+}
+
+export interface ShopOffer {
+  charm: CharmId;
+  price: number;
+}
+
+/** Private: my own shop between two hands. */
+export interface ShopView {
+  /** null once bought */
+  charms: (ShopOffer | null)[];
+  power: { power: PowerId; price: number } | null;
+  rerollCost: number;
+  ready: boolean;
+}
 
 /** Arcade: single-use power cards, 2 slots per player. */
 export type PowerId = 'shield' | 'scope' | 'multiplier' | 'swap';
@@ -33,7 +73,10 @@ export type GameEventData =
   | { kind: 'handEnd'; bidder: Seat; made: boolean }
   | { kind: 'power'; seat: Seat; power: PowerId; target?: Seat }
   | { kind: 'powerGained'; seat: Seat; power: PowerId; reason: 'start' | 'made' | 'streak' }
-  | { kind: 'timeout'; seat: Seat };
+  | { kind: 'timeout'; seat: Seat }
+  | { kind: 'charm'; seat: Seat; charm: CharmId }
+  | { kind: 'special'; seat: Seat; special: 'golden' | 'bomb' }
+  | { kind: 'gold'; seat: Seat; amount: number };
 export type GameEvent = GameEventData & { id: number };
 
 export interface ScoreNote {
@@ -54,7 +97,9 @@ export interface HandResult {
   forced: boolean;
   modifier?: ModifierId | null;
   notes?: ScoreNote[];
-  /** did the bidder make it (counts the multiplier power) */
+  /** arcade: hand 11, points ×2 */
+  final?: boolean;
+  /** did the bidder make it (raw tricks, the multiplier only scales points) */
   made?: boolean;
 }
 
@@ -72,6 +117,11 @@ export interface SeatView {
   powers: PowerId[];
   /** arcade: powers already active this hand (shield, multiplier) */
   active: PowerId[];
+  /** arcade: gold and charms are public */
+  gold: number;
+  charms: CharmState[];
+  /** arcade: done shopping */
+  ready: boolean;
 }
 
 export interface PlayerView {
@@ -106,6 +156,16 @@ export interface PlayerView {
   /** arcade: ms left for the current turn when this view was sent, null when no timer */
   turnMsLeft: number | null;
   turnMsTotal: number;
+  /** arcade: the golden / bomb card of this hand (who holds it stays secret) */
+  special: Card | null;
+  /** arcade: last hand, all points ×2 */
+  finalHand: boolean;
+  /** arcade: my shop between hands, null when closed */
+  shop: ShopView | null;
+  shopMsLeft: number | null;
+  shopMsTotal: number;
+  /** trump counter charm: trumps neither played nor in my hand */
+  trumpsLeft: number | null;
 }
 
 export interface ChatMessage {
@@ -139,6 +199,10 @@ export interface ClientToServer {
   setMode: (p: { mode: GameMode }) => void;
   usePower: (p: { power: PowerId; target?: Seat; card?: string }, ack: (r: Ack) => void) => void;
   chat: (p: { text: string }, ack: (r: Ack) => void) => void;
+  shop: (
+    p: { action: 'buyCharm'; index: number } | { action: 'buyPower' } | { action: 'sell'; charm: CharmId } | { action: 'reroll' } | { action: 'ready' },
+    ack: (r: Ack) => void,
+  ) => void;
 }
 
 export interface ServerToClient {

@@ -7,7 +7,7 @@ import { TIMINGS } from '../server/rooms';
 
 type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView; msgs: ChatMessage[]; history?: ChatMessage[] };
 
-Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400 });
+Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400, shop: 5000, shopReadyPause: 5 });
 
 let server: ReturnType<typeof createBatakServer>;
 let url = '';
@@ -296,5 +296,56 @@ describe('oda sunucusu', () => {
     expect(room.game!.hands[1].some((c) => c.suit === peeked.suit && c.rank === peeked.rank)).toBe(true);
     const vb = await waitFor(() => b.last?.events.some((e) => e.kind === 'power' && e.power === 'scope') && b.last);
     expect(vb.peeks).toEqual([]);
+  });
+
+  it('arcade market: kişiye özel, hazır deyince erken kapanır, botlar alışveriş yapar', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Umut', token: 'token-shop-a01' }, ack));
+    const b = await client();
+    await call((ack) => b.emit('joinRoom', { code: code!, name: 'Vural', token: 'token-shop-b01' }, ack));
+    a.emit('setMode', { mode: 'arcade' });
+    for (const seat of [2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.mode === 'arcade');
+    await call((ack) => a.emit('startGame', ack));
+    await waitFor(() => a.last?.phase === 'bidding');
+
+    // jump to the end of the hand on the server
+    const room = server.rooms.get(code!)!;
+    const g = room.game!;
+    g.highBidder = 0;
+    g.highBid = 5;
+    g.gold = [30, 30, 30, 30];
+    g.tricksWon = [6, 3, 2, 2];
+    g.hands = [[], [], [], []];
+    (g as unknown as { finishHand(): void }).finishHand();
+    room.update();
+
+    const va = await waitFor(() => a.last?.phase === 'handEnd' && a.last);
+    expect(va.shop?.charms).toHaveLength(3);
+    expect(va.shopMsLeft).toBeGreaterThan(0);
+    const vb = await waitFor(() => b.last?.phase === 'handEnd' && b.last);
+    // bots already shopped and are ready
+    expect(vb.seats[2].ready && vb.seats[3].ready).toBe(true);
+    expect(vb.seats[2].gold).toBeLessThan(30 + 10);
+
+    // bad input
+    expect((await call((ack) => a.emit('shop', { action: 'buyCharm', index: 9 } as never, ack))).ok).toBe(false);
+    expect((await call((ack) => a.emit('shop', { action: 'sell', charm: 'nope' } as never, ack))).ok).toBe(false);
+
+    const offer = va.shop!.charms[0]!;
+    expect(await call((ack) => a.emit('shop', { action: 'buyCharm', index: 0 }, ack))).toEqual({ ok: true });
+    const after = await waitFor(() => a.last?.seats[0].charms.length === 1 && a.last);
+    expect(after.seats[0].charms[0].id).toBe(offer.charm);
+    // b sees a's charm (public) but never a's shop
+    await waitFor(() => b.last?.seats[0].charms.length === 1);
+    expect(b.last!.shop!.charms).not.toBe(after.shop!.charms);
+
+    await call((ack) => a.emit('shop', { action: 'ready' }, ack));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(a.last?.phase).toBe('handEnd'); // b is still shopping
+    expect((await call((ack) => a.emit('shop', { action: 'buyPower' }, ack))).ok).toBe(false);
+    await call((ack) => b.emit('shop', { action: 'ready' }, ack));
+    const next = await waitFor(() => a.last?.phase === 'bidding' && a.last.handNo === 2 && a.last);
+    expect(next.shop).toBeNull();
   });
 });

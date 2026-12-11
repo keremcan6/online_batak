@@ -1,4 +1,5 @@
-import type { BidValue, Card, PowerId, Seat, Suit } from '../../shared/types';
+import type { BidValue, Card, CharmId, PowerId, Seat, Suit } from '../../shared/types';
+import { CHARM_SLOTS } from '../../shared/arcade';
 import { SUITS } from '../../shared/cards';
 import { beats, winningEntry } from './rules';
 import type { Game } from './game';
@@ -123,8 +124,42 @@ export function botPower(game: Game, seat: Seat): PowerMove | null {
   if (mine.includes('swap') && game.phase === 'bidding' && opponents.length > 0 && hand.length > 0) {
     return { power: 'swap', target: random(opponents), card: cheapest(hand, trump) };
   }
-  if (mine.includes('scope') && game.phase === 'playing' && opponents.length > 0) {
-    return { power: 'scope', target: random(opponents) };
+  if (mine.includes('scope') && game.phase === 'playing') {
+    // only someone with a card this bot hasn't spotted yet
+    const fresh = opponents.filter((t) =>
+      game.hands[t].some((c) => !game.peeks[seat].some((p) => p.seat === t && p.card.suit === c.suit && p.card.rank === c.rank)),
+    );
+    if (fresh.length > 0) return { power: 'scope', target: random(fresh) };
   }
   return null;
+}
+
+/** Bots love points first, then economy. */
+const BOT_CHARM_ORDER: CharmId[] = [
+  'snowball',
+  'royal',
+  'cutter',
+  'lowly',
+  'insurance',
+  'pocket',
+  'streaker',
+  'piggy',
+  'merchant',
+  'trumpCounter',
+];
+
+/** Spend gold in the shop, then say ready. Never rerolls. */
+export function botShop(game: Game, seat: Seat): void {
+  for (let guard = 0; guard < 8; guard++) {
+    const shop = game.shopView(seat);
+    if (!shop || shop.ready) return;
+    const offers = shop.charms
+      .map((o, i) => (o ? { ...o, i } : null))
+      .filter((o): o is NonNullable<typeof o> => o !== null && o.price <= game.gold[seat])
+      .sort((a, b) => BOT_CHARM_ORDER.indexOf(a.charm) - BOT_CHARM_ORDER.indexOf(b.charm));
+    if (offers.length > 0 && game.charms[seat].length < CHARM_SLOTS && !game.buyCharm(seat, offers[0].i)) continue;
+    if (shop.power && shop.power.price <= game.gold[seat] && !game.buyPower(seat)) continue;
+    break;
+  }
+  game.setReady(seat);
 }

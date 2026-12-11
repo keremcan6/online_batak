@@ -1,6 +1,8 @@
 import type {
   BidValue,
   Card,
+  CharmId,
+  CharmState,
   GameEvent,
   GameEventData,
   GameMode,
@@ -10,24 +12,52 @@ import type {
   PowerId,
   ScoreNote,
   Seat,
+  ShopView,
   Suit,
   TrickCard,
 } from '../../shared/types';
 import { SUITS, sameCard } from '../../shared/cards';
-import { deal, legalCards, nextSeat, scoreHand, winningEntry, type Rng } from './rules';
+import { deal, legalCards, nextSeat, winningEntry, type Rng } from './rules';
+import {
+  CHARM_INFO,
+  CHARM_POINT_CAP,
+  CHARM_SLOTS,
+  INSURANCE_USES,
+  POWER_PRICE,
+  SNOWBALL_MAX,
+  sellPrice,
+} from '../../shared/arcade';
 
 export const MIN_BID = 5;
 export const MAX_BID = 13;
 export const FORCED_BID = 4;
 export const TOTAL_HANDS = 11;
 
-export const MODIFIERS: ModifierId[] = ['double', 'noTrump', 'lastTrickBonus', 'exactBonus', 'heavyPenalty'];
+export const MODIFIERS: ModifierId[] = [
+  'double',
+  'noTrump',
+  'lastTrickBonus',
+  'exactBonus',
+  'heavyPenalty',
+  'golden',
+  'bomb',
+];
+export const CHARMS = Object.keys(CHARM_INFO) as CharmId[];
 export const POWERS: PowerId[] = ['shield', 'scope', 'multiplier', 'swap'];
 export const POWER_SLOTS = 2;
 export const STREAK_FOR_POWER = 3;
 export const LAST_TRICK_BONUS = 3;
 export const EXACT_BONUS = 3;
+export const GOLDEN_POINTS = 2;
+export const GOLDEN_GOLD = 2;
+export const BOMB_POINTS = -3;
+export const GOLD = { base: 2, made: 3, cut: 1, comebackLast: 2, comebackSecond: 1 };
 const EVENT_LOG = 30;
+
+interface Shop {
+  charms: ({ charm: CharmId; price: number } | null)[];
+  power: { power: PowerId; price: number } | null;
+}
 
 export type GamePhase = Exclude<Phase, 'lobby'>;
 
@@ -66,6 +96,17 @@ export class Game {
   /** cards each seat has spotted with the scope power (private) */
   peeks: { seat: Seat; card: Card }[][] = [[], [], [], []];
   private streakRewarded = new Set<Seat>();
+  gold = [0, 0, 0, 0];
+  charms: CharmState[][] = [[], [], [], []];
+  /** golden / bomb card of this hand */
+  special: Card | null = null;
+  /** match-long reroll count per seat (the price keeps climbing) */
+  rerolls = [0, 0, 0, 0];
+  shops: (Shop | null)[] = [null, null, null, null];
+  shopReady = [false, false, false, false];
+  /** per hand: charm points earned during play, and whom the golden / bomb card went to */
+  private charmPoints = [0, 0, 0, 0];
+  private specialTaker: Seat | null = null;
   events: GameEvent[] = [];
   private eventId = 0;
   private rng: Rng;
@@ -120,12 +161,51 @@ export class Game {
     this.streakRewarded.clear();
     this.active = [[], [], [], []];
     this.peeks = [[], [], [], []];
+    this.charmPoints = [0, 0, 0, 0];
+    this.specialTaker = null;
+    this.shops = [null, null, null, null];
+    this.shopReady = [false, false, false, false];
+    // the final hand already doubles everything, so it never rolls "double" on top
+    const pool = this.finalHand ? MODIFIERS.filter((m) => m !== 'double') : MODIFIERS;
     this.modifier = !this.arcade
       ? null
       : modifier !== undefined
         ? modifier
-        : MODIFIERS[Math.floor(this.rng() * MODIFIERS.length)];
+        : pool[Math.floor(this.rng() * pool.length)];
+    this.special = null;
+    if (this.modifier === 'golden' || this.modifier === 'bomb') {
+      const all = this.hands.flat();
+      this.special = all[Math.floor(this.rng() * all.length)];
+    }
     this.log({ kind: 'deal', handNo: this.handNo, modifier: this.modifier });
+  }
+
+  get finalHand(): boolean {
+    return this.arcade && this.handNo === this.totalHands;
+  }
+
+  has(seat: Seat, charm: CharmId): boolean {
+    return this.charms[seat].some((c) => c.id === charm);
+  }
+
+  powerSlots(seat: Seat): number {
+    return POWER_SLOTS + (this.has(seat, 'pocket') ? 1 : 0);
+  }
+
+  private streakTarget(seat: Seat): number {
+    return this.has(seat, 'streaker') ? 2 : STREAK_FOR_POWER;
+  }
+
+  /** Trump counter charm: trumps that are neither played yet nor in this seat's hand. */
+  trumpsLeft(seat: Seat): number | null {
+    if (!this.has(seat, 'trumpCounter') || !this.trump || this.phase !== 'playing') return null;
+    const t = this.trump;
+    return 13 - this.played.filter((c) => c.suit === t).length - this.hands[seat].filter((c) => c.suit === t).length;
+  }
+
+  private addCharmPoint(seat: Seat, charm: CharmId): void {
+    this.charmPoints[seat]++;
+    this.log({ kind: 'charm', seat, charm });
   }
 
   get firstSpeaker(): Seat {
@@ -200,20 +280,35 @@ export class Game {
     this.played.push(card);
     if (card.suit === this.trump) this.trumpBroken = true;
     this.log({ kind: 'play', seat, cut });
+    if (cut && this.arcade) {
+      this.gold[seat] += GOLD.cut;
+      if (this.has(seat, 'cutter')) this.addCharmPoint(seat, 'cutter');
+    }
 
     if (this.trick.length < 4) {
       this.turn = nextSeat(seat);
       return null;
     }
 
-    const winner = winningEntry(this.trick, this.trump).seat;
+    const winEntry = winningEntry(this.trick, this.trump);
+    const winner = winEntry.seat;
     this.tricksWon[winner]++;
+    if (this.arcade) {
+      const r = winEntry.card.rank;
+      if (r >= 11 && r <= 13 && this.has(winner, 'royal')) this.addCharmPoint(winner, 'royal');
+      if (r <= 6 && this.has(winner, 'lowly')) this.addCharmPoint(winner, 'lowly');
+      const sp = this.special;
+      if (sp && this.trick.some((t) => sameCard(t.card, sp))) {
+        this.specialTaker = winner;
+        this.log({ kind: 'special', seat: winner, special: this.modifier === 'bomb' ? 'bomb' : 'golden' });
+      }
+    }
     this.lastTrick = { cards: this.trick, winner };
     this.trick = [];
     this.turn = winner;
     this.streak = this.streak?.seat === winner ? { seat: winner, count: this.streak.count + 1 } : { seat: winner, count: 1 };
     this.log({ kind: 'trick', seat: winner, streak: this.streak.count });
-    if (this.arcade && this.streak.count >= STREAK_FOR_POWER && !this.streakRewarded.has(winner)) {
+    if (this.arcade && this.streak.count >= this.streakTarget(winner) && !this.streakRewarded.has(winner)) {
       this.streakRewarded.add(winner);
       this.givePower(winner, 'streak');
     }
@@ -235,7 +330,7 @@ export class Game {
   // ---------- powers ----------
 
   private givePower(seat: Seat, reason: 'start' | 'made' | 'streak'): void {
-    if (this.powers[seat].length >= POWER_SLOTS) return;
+    if (this.powers[seat].length >= this.powerSlots(seat)) return;
     const power = POWERS[Math.floor(this.rng() * POWERS.length)];
     this.powers[seat].push(power);
     this.log({ kind: 'powerGained', seat, power, reason });
@@ -290,22 +385,37 @@ export class Game {
 
   // ---------- scoring ----------
 
+  /**
+   * Scoring order (arcade pieces are no-ops in classic):
+   *  1. made? (raw tricks; the multiplier only scales points)
+   *  2. base points with the multiplier applied to tricks
+   *  3. bid modifiers: heavy penalty, exact bonus
+   *  4. trick bonuses: last trick, golden, bomb
+   *  5. global ×2: "double" modifier or the final hand (never both)
+   *  6. charm points, capped, after the ×2 so they don't inflate
+   *  7. protection: shield (negative → 0), then insurance (halves)
+   *  8. economy: interest, income, comeback gold, snowball growth, power for making it
+   */
   private finishHand(): void {
     const bidder = this.highBidder!;
     const bid = this.highBid;
     const notes: ScoreNote[] = [];
+    const tricks = this.tricksWon;
+    const made = tricks[bidder] >= bid;
     const mult = this.active.map((a) => a.includes('multiplier'));
-    const eff = this.tricksWon.map((t, i) => (mult[i] ? t * 2 : t));
-    mult.forEach((m, i) => m && notes.push({ seat: i as Seat, text: `Çarpan: ${this.tricksWon[i]} el ×2` }));
+    mult.forEach((m, i) => m && notes.push({ seat: i as Seat, text: `Çarpan: ${tricks[i]} el ×2` }));
 
-    const delta = scoreHand(eff, bidder, bid);
-    const made = eff[bidder] >= bid;
+    const delta = tricks.map((t, i) => {
+      const pts = mult[i] ? t * 2 : t;
+      if (i === bidder) return made ? pts : -bid;
+      return t > 0 ? pts : -bid;
+    });
 
     if (this.modifier === 'heavyPenalty' && !made) {
       delta[bidder] = -2 * bid;
       notes.push({ seat: bidder, text: `Ağır ceza: −${2 * bid}` });
     }
-    if (this.modifier === 'exactBonus' && eff[bidder] === bid) {
+    if (this.modifier === 'exactBonus' && tricks[bidder] === bid) {
       delta[bidder] += EXACT_BONUS;
       notes.push({ seat: bidder, text: `Tam isabet +${EXACT_BONUS}` });
     }
@@ -314,14 +424,48 @@ export class Game {
       delta[w] += LAST_TRICK_BONUS;
       notes.push({ seat: w, text: `Son el bonusu +${LAST_TRICK_BONUS}` });
     }
-    if (this.modifier === 'double') {
-      for (let i = 0; i < 4; i++) delta[i] *= 2;
-      notes.push({ seat: bidder, text: 'Çifte puan: herkes ×2' });
+    const taker = this.specialTaker;
+    if (taker !== null && this.modifier === 'golden') {
+      delta[taker] += GOLDEN_POINTS;
+      notes.push({ seat: taker, text: `Altın kart +${GOLDEN_POINTS}` });
     }
-    for (let i = 0; i < 4; i++) {
-      if (this.active[i].includes('shield') && delta[i] < 0) {
-        notes.push({ seat: i as Seat, text: `Kalkan: ${delta[i]} silindi` });
-        delta[i] = 0;
+    if (taker !== null && this.modifier === 'bomb') {
+      delta[taker] += BOMB_POINTS;
+      notes.push({ seat: taker, text: `Bomba ${BOMB_POINTS}` });
+    }
+    if (this.modifier === 'double' || this.finalHand) {
+      for (let i = 0; i < 4; i++) delta[i] *= 2;
+      notes.push({ seat: bidder, text: this.finalHand ? 'Final eli: herkes ×2' : 'Çifte puan: herkes ×2' });
+    }
+
+    if (this.arcade) {
+      for (const s of [0, 1, 2, 3] as Seat[]) {
+        let pts = this.charmPoints[s];
+        const snow = this.charms[s].find((c) => c.id === 'snowball');
+        if (snow && s === bidder && made) {
+          pts += snow.value;
+          this.log({ kind: 'charm', seat: s, charm: 'snowball' });
+        }
+        pts = Math.min(pts, CHARM_POINT_CAP);
+        if (pts > 0) {
+          delta[s] += pts;
+          notes.push({ seat: s, text: `Tılsımlar +${pts}` });
+        }
+      }
+    }
+
+    for (const s of [0, 1, 2, 3] as Seat[]) {
+      if (this.active[s].includes('shield') && delta[s] < 0) {
+        notes.push({ seat: s, text: `Kalkan: ${delta[s]} silindi` });
+        delta[s] = 0;
+      }
+      const ins = this.charms[s].find((c) => c.id === 'insurance');
+      if (ins && delta[s] < 0) {
+        const half = Math.ceil(delta[s] / 2);
+        notes.push({ seat: s, text: `Sigorta: ${delta[s]} → ${half}` });
+        delta[s] = half;
+        ins.value--;
+        if (ins.value <= 0) this.charms[s] = this.charms[s].filter((c) => c !== ins);
       }
     }
 
@@ -331,17 +475,159 @@ export class Game {
       bidder,
       bid,
       trump: this.trump,
-      tricks: [...this.tricksWon],
+      tricks: [...tricks],
       delta,
       forced: this.forced,
       modifier: this.modifier,
       notes,
       made,
+      final: this.finalHand || undefined,
     });
     this.log({ kind: 'handEnd', bidder, made });
-    if (this.arcade && made) this.givePower(bidder, 'made');
+    if (this.arcade) this.payout(bidder, made);
     this.phase = this.handNo >= this.totalHands ? 'gameOver' : 'handEnd';
     this.turn = bidder;
+    if (this.arcade && this.phase === 'handEnd') {
+      for (const s of [0, 1, 2, 3] as Seat[]) this.shops[s] = this.rollShop(s);
+    }
+  }
+
+  private payout(bidder: Seat, made: boolean): void {
+    const income = [0, 0, 0, 0];
+    for (const s of [0, 1, 2, 3] as Seat[]) {
+      const piggy = this.has(s, 'piggy');
+      income[s] += Math.min(piggy ? 3 : 2, Math.floor(this.gold[s] / (piggy ? 3 : 4)));
+      income[s] += GOLD.base;
+    }
+    if (made) income[bidder] += GOLD.made;
+    if (this.specialTaker !== null && this.modifier === 'golden') income[this.specialTaker] += GOLDEN_GOLD;
+    // help whoever is behind
+    const distinct = [...new Set(this.scores)].sort((a, b) => a - b);
+    if (distinct.length > 1) {
+      for (const s of [0, 1, 2, 3] as Seat[]) {
+        if (this.scores[s] === distinct[0]) income[s] += GOLD.comebackLast;
+        else if (distinct.length > 2 && this.scores[s] === distinct[1]) income[s] += GOLD.comebackSecond;
+      }
+    }
+    for (const s of [0, 1, 2, 3] as Seat[]) {
+      this.gold[s] += income[s];
+      this.log({ kind: 'gold', seat: s, amount: income[s] });
+    }
+    const snow = this.charms[bidder].find((c) => c.id === 'snowball');
+    if (snow && made) snow.value = Math.min(SNOWBALL_MAX, snow.value + 1);
+    if (made) this.givePower(bidder, 'made');
+  }
+
+  // ---------- shop ----------
+
+  private price(seat: Seat, base: number): number {
+    return Math.max(1, base - (this.has(seat, 'merchant') ? 1 : 0));
+  }
+
+  private rollShop(seat: Seat): Shop {
+    const held = new Set(this.charms[seat].map((c) => c.id));
+    const pool = CHARMS.filter((c) => !held.has(c));
+    const charms: Shop['charms'] = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      const wantRare = this.rng() < 0.25;
+      const fit = pool.filter((c) => (CHARM_INFO[c].rarity === 'rare') === wantRare);
+      const from = fit.length > 0 ? fit : pool;
+      const charm = from[Math.floor(this.rng() * from.length)];
+      pool.splice(pool.indexOf(charm), 1);
+      charms.push({ charm, price: this.price(seat, CHARM_INFO[charm].price) });
+    }
+    const power = POWERS[Math.floor(this.rng() * POWERS.length)];
+    return { charms, power: { power, price: this.price(seat, POWER_PRICE) } };
+  }
+
+  rerollCost(seat: Seat): number {
+    return 1 + this.rerolls[seat];
+  }
+
+  shopView(seat: Seat): ShopView | null {
+    const shop = this.shops[seat];
+    if (!shop || this.phase !== 'handEnd') return null;
+    return {
+      charms: shop.charms.map((o) => (o ? { ...o } : null)),
+      power: shop.power ? { ...shop.power } : null,
+      rerollCost: this.rerollCost(seat),
+      ready: this.shopReady[seat],
+    };
+  }
+
+  private shopGuard(seat: Seat): Shop | string {
+    const shop = this.shops[seat];
+    if (!this.arcade || this.phase !== 'handEnd' || !shop) return 'Market şu an kapalı.';
+    if (this.shopReady[seat]) return 'Hazır dedin, market kapandı.';
+    return shop;
+  }
+
+  buyCharm(seat: Seat, index: number): string | null {
+    const shop = this.shopGuard(seat);
+    if (typeof shop === 'string') return shop;
+    const offer = shop.charms[index];
+    if (!offer) return 'Bu tılsım artık yok.';
+    if (this.charms[seat].length >= CHARM_SLOTS) return 'Tılsım yerin dolu, önce birini sat.';
+    if (this.has(seat, offer.charm)) return 'Bu tılsım zaten sende.';
+    if (this.gold[seat] < offer.price) return 'Altının yetmiyor.';
+    this.gold[seat] -= offer.price;
+    const value = offer.charm === 'snowball' ? 1 : offer.charm === 'insurance' ? INSURANCE_USES : 0;
+    this.charms[seat].push({ id: offer.charm, value });
+    shop.charms[index] = null;
+    // Tüccar makes everything left in the shop cheaper right away
+    if (offer.charm === 'merchant') {
+      shop.charms.forEach((o) => o && (o.price = this.price(seat, CHARM_INFO[o.charm].price)));
+      if (shop.power) shop.power.price = this.price(seat, POWER_PRICE);
+    }
+    return null;
+  }
+
+  buyPower(seat: Seat): string | null {
+    const shop = this.shopGuard(seat);
+    if (typeof shop === 'string') return shop;
+    const offer = shop.power;
+    if (!offer) return 'Bu güç artık yok.';
+    if (this.powers[seat].length >= this.powerSlots(seat)) return 'Güç yerin dolu.';
+    if (this.gold[seat] < offer.price) return 'Altının yetmiyor.';
+    this.gold[seat] -= offer.price;
+    this.powers[seat].push(offer.power);
+    shop.power = null;
+    return null;
+  }
+
+  sellCharm(seat: Seat, charm: CharmId): string | null {
+    const shop = this.shopGuard(seat);
+    if (typeof shop === 'string') return shop;
+    if (!this.has(seat, charm)) return 'Bu tılsım sende yok.';
+    if (charm === 'pocket' && this.powers[seat].length > POWER_SLOTS) return 'Önce bir gücünü kullan, sonra Geniş Cep\'i sat.';
+    this.charms[seat] = this.charms[seat].filter((c) => c.id !== charm);
+    this.gold[seat] += sellPrice(charm);
+    if (charm === 'merchant') {
+      shop.charms.forEach((o) => o && (o.price = this.price(seat, CHARM_INFO[o.charm].price)));
+      if (shop.power) shop.power.price = this.price(seat, POWER_PRICE);
+    }
+    return null;
+  }
+
+  reroll(seat: Seat): string | null {
+    const shop = this.shopGuard(seat);
+    if (typeof shop === 'string') return shop;
+    const cost = this.rerollCost(seat);
+    if (this.gold[seat] < cost) return 'Altının yetmiyor.';
+    this.gold[seat] -= cost;
+    this.rerolls[seat]++;
+    this.shops[seat] = this.rollShop(seat);
+    return null;
+  }
+
+  setReady(seat: Seat): string | null {
+    if (!this.arcade || this.phase !== 'handEnd') return 'Market şu an kapalı.';
+    this.shopReady[seat] = true;
+    return null;
+  }
+
+  get allReady(): boolean {
+    return this.shopReady.every(Boolean);
   }
 
   nextHand(): string | null {

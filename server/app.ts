@@ -1,4 +1,5 @@
 import express from 'express';
+import { CHARM_INFO } from '../shared/arcade';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -126,6 +127,26 @@ export function createBatakServer() {
       const target = isSeat(p?.target) ? p.target : undefined;
       const card = typeof p?.card === 'string' ? (parseCard(p.card) ?? undefined) : undefined;
       ack(room.usePower(sock, power, target, card));
+    });
+
+    sock.on('shop', (p, ackRaw) => {
+      const ack = safeAck(ackRaw);
+      const room = roomOf(sock);
+      if (!room || !p || typeof p !== 'object') return ack({ ok: false, error: 'Geçersiz istek.' });
+      switch (p.action) {
+        case 'buyCharm':
+          if (!Number.isInteger(p.index) || p.index < 0 || p.index > 2) return ack({ ok: false, error: 'Geçersiz tılsım.' });
+          return ack(room.shopAction(sock, { action: 'buyCharm', index: p.index }));
+        case 'sell':
+          if (typeof p.charm !== 'string' || !(p.charm in CHARM_INFO)) return ack({ ok: false, error: 'Geçersiz tılsım.' });
+          return ack(room.shopAction(sock, { action: 'sell', charm: p.charm }));
+        case 'buyPower':
+        case 'reroll':
+        case 'ready':
+          return ack(room.shopAction(sock, { action: p.action }));
+        default:
+          return ack({ ok: false, error: 'Geçersiz istek.' });
+      }
     });
 
     sock.on('chat', (p, ackRaw) => {

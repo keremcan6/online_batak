@@ -84,11 +84,26 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
         </ul>
         <p className="rules-sub">Arcade modu</p>
         <ul>
-          <li>Her elin başında bir el kartı çekilir: Çifte Puan, Kozsuz El, Son El Bonusu, Tam İsabet veya Ağır Ceza.</li>
+          <li>
+            Her elin başında bir el kartı çekilir: Çifte Puan, Kozsuz El, Son El Bonusu, Tam İsabet, Ağır Ceza, Altın
+            Kart (o kartın düştüğü eli alan +2) veya Bomba (o kartın düştüğü eli alan −3).
+          </li>
           <li>Herkes 1 güçle başlar (en fazla 2). İhaleyi tutturan ya da üst üste 3 el alan yeni güç kazanır.</li>
-          <li>Kalkan: eksi puanı siler. Çarpan: aldığın eller 2 sayılır. İkisi de ilk karttan önce açılır.</li>
+          <li>
+            Kalkan: eksi puanı siler. Çarpan: aldığın her el 2 puan sayılır (ihaleyi tutturma eşiği değişmez). İkisi de
+            ilk karttan önce açılır.
+          </li>
           <li>Dürbün: rakibin bir kartını görürsün. Takas: bir kartını rakibin rastgele bir kartıyla değişirsin.</li>
           <li>Her hamle için 15 saniye var; süre dolarsa senin yerine bot oynar.</li>
+          <li>
+            Altın: her el +2, ihaleyi tutturana +3, her kesişe +1, biriktirdiğin her 4 altına +1 faiz (en fazla +2).
+            Geride kalana ek altın.
+          </li>
+          <li>
+            El aralarında market açılır: maç boyu sende kalan tılsımlar (en fazla 4) ve güç alırsın. Herkes “Hazırım”
+            deyince sonraki el dağıtılır.
+          </li>
+          <li>Son el Final Eli: bütün puanlar ×2.</li>
         </ul>
       </details>
     </div>

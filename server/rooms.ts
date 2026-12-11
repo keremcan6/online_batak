@@ -3,6 +3,7 @@ import {
   CHAT_MAX_LENGTH,
   type Ack,
   type Card,
+  type CharmId,
   type ChatMessage,
   type ClientToServer,
   type GameMode,
@@ -13,7 +14,7 @@ import {
 } from '../shared/types';
 import { cardId, sameCard } from '../shared/cards';
 import { Game, MAX_BID } from './game/game';
-import { botBid, botPlay, botPower, chooseTrumpSuit } from './game/bot';
+import { botBid, botPlay, botPower, botShop, chooseTrumpSuit } from './game/bot';
 
 export type IO = Server<ClientToServer, ServerToClient>;
 export type Sock = Socket<ClientToServer, ServerToClient>;
@@ -30,9 +31,13 @@ export const TIMINGS = {
   emptyRoom: 15 * 60_000,
   /** arcade: time a human has for each move before a bot moves for them */
   turn: 15_000,
+  /** arcade: hand summary + shop between hands; ends early when everyone is ready */
+  shop: 20_000,
+  /** arcade: short pause after everyone said ready */
+  shopReadyPause: 800,
 };
 // Speed everything up for local testing: BATAK_FAST=1 npm start
-if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 100, handEnd: 600, reconnectGrace: 3000 });
+if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 100, handEnd: 600, reconnectGrace: 3000, shop: 1500, shopReadyPause: 100 });
 
 const BOT_NAMES = ['Bot Ayşe', 'Bot Mehmet', 'Bot Zeynep', 'Bot Ali'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPRSTUVYZ23456789';
@@ -67,6 +72,9 @@ export class Room {
   /** identifies the current human turn so the deadline survives unrelated updates */
   private turnKey = '';
   private turnDeadline = 0;
+  /** the hand whose shop is open, and when it closes */
+  private shopHand = 0;
+  private shopDeadline = 0;
 
   constructor(
     readonly code: string,
@@ -207,6 +215,26 @@ export class Room {
     return this.act(sock, (g, seat) => g.usePower(seat, power, { target, card }));
   }
 
+  shopAction(
+    sock: Sock,
+    a: { action: 'buyCharm'; index: number } | { action: 'buyPower' } | { action: 'sell'; charm: CharmId } | { action: 'reroll' } | { action: 'ready' },
+  ): Ack {
+    return this.act(sock, (g, seat) => {
+      switch (a.action) {
+        case 'buyCharm':
+          return g.buyCharm(seat, a.index);
+        case 'buyPower':
+          return g.buyPower(seat);
+        case 'sell':
+          return g.sellCharm(seat, a.charm);
+        case 'reroll':
+          return g.reroll(seat);
+        case 'ready':
+          return g.setReady(seat);
+      }
+    });
+  }
+
   newMatch(sock: Sock): void {
     if (!this.isHost(sock) || this.game?.phase !== 'gameOver') return;
     // Back to lobby with the same people; bots replacing departed players stay.
@@ -285,6 +313,25 @@ export class Room {
     if (!g || !humanTurn || !g.arcade) this.turnKey = '';
     if (!g) return;
 
+    if (g.phase === 'handEnd' && g.arcade) {
+      if (this.shopHand !== g.handNo) {
+        this.shopHand = g.handNo;
+        this.shopDeadline = Date.now() + TIMINGS.shop;
+      }
+      // bots and absent players shop instantly / skip
+      for (const s of SEATS) {
+        if (g.shopReady[s]) continue;
+        if (this.isBotControlled(s)) botShop(g, s);
+        else if (!this.seats[s]?.socketId) g.setReady(s);
+      }
+      const wait = g.allReady ? TIMINGS.shopReadyPause : Math.max(0, this.shopDeadline - Date.now());
+      this.actionTimer = setTimeout(() => {
+        if (this.game !== g || g.phase !== 'handEnd') return;
+        g.nextHand();
+        this.update();
+      }, wait);
+      return;
+    }
     if (g.phase === 'handEnd') {
       this.actionTimer = setTimeout(() => {
         g.nextHand();
@@ -372,6 +419,9 @@ export class Room {
           score: g ? g.scores[i] : 0,
           powers: g ? [...g.powers[i]] : [],
           active: g ? [...g.active[i]] : [],
+          gold: g ? g.gold[i] : 0,
+          charms: g ? g.charms[i].map((c) => ({ ...c })) : [],
+          ready: g ? g.shopReady[i] : false,
         };
       }),
       hand: g ? g.hands[seat] : [],
@@ -396,6 +446,12 @@ export class Room {
       peeks: g ? g.peeks[seat].filter((p) => g.hands[p.seat].some((c) => sameCard(c, p.card))) : [],
       turnMsLeft: this.turnKey ? Math.max(0, this.turnDeadline - Date.now()) : null,
       turnMsTotal: TIMINGS.turn,
+      special: g?.special ?? null,
+      finalHand: g?.finalHand ?? false,
+      shop: g ? g.shopView(seat) : null,
+      shopMsLeft: g?.arcade && g.phase === 'handEnd' ? Math.max(0, this.shopDeadline - Date.now()) : null,
+      shopMsTotal: TIMINGS.shop,
+      trumpsLeft: g ? g.trumpsLeft(seat) : null,
     };
   }
 }

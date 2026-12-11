@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ack, GameEvent, GameMode, PlayerView, PowerId, Seat } from '../../../shared/types';
-import { MODIFIER_INFO, POWER_INFO } from '../../../shared/arcade';
+import { CHARM_INFO, MODIFIER_INFO, POWER_INFO } from '../../../shared/arcade';
 import { rankLabel } from '../../../shared/cards';
 import { PixelSuit, PowerIcon } from '../pixel';
 import { isMuted, onMuteChange, play, setMuted } from '../sfx';
@@ -89,7 +89,13 @@ export function useGameEffects(view: PlayerView) {
     switch (e.kind) {
       case 'deal':
         play('deal');
-        if (e.modifier) {
+        if (viewRef.current.finalHand) {
+          showBig({
+            title: 'FİNAL ELİ',
+            sub: `Bütün puanlar ×2${e.modifier ? ' · ' + MODIFIER_INFO[e.modifier].name : ''}`,
+            tone: 'streak',
+          });
+        } else if (e.modifier) {
           const m = MODIFIER_INFO[e.modifier];
           showBig({ title: m.name, sub: m.desc, tone: 'mod' });
         }
@@ -141,6 +147,24 @@ export function useGameEffects(view: PlayerView) {
         break;
       case 'timeout':
         addLine(`${name(e.seat)} süresi doldu, bot oynadı`, 'warn');
+        break;
+      case 'charm':
+        addFloat(e.seat, `${CHARM_INFO[e.charm].name.toUpperCase()}${e.charm === 'snowball' ? '' : ' +1'}`, 'gain');
+        break;
+      case 'special':
+        if (e.special === 'bomb') {
+          play('fail');
+          setShake((n) => n + 1);
+          addFloat(e.seat, 'BOMBA! −3', 'cut');
+          addLine(`${name(e.seat)} bombayı aldı!`, 'warn');
+        } else {
+          play('made');
+          addFloat(e.seat, 'ALTIN! +2', 'plus');
+          addLine(`${name(e.seat)} altın kartı aldı!`, 'good');
+        }
+        break;
+      case 'gold':
+        if (e.seat === me && e.amount > 0) addFloat(e.seat, `+${e.amount} altın`, 'plus');
         break;
     }
   }

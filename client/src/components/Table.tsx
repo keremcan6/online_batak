@@ -4,6 +4,8 @@ import type { ChatProps } from '../App';
 import { ChatButton, useRecentBySeat, type LocalChat } from './Chat';
 import { SUITS, SUIT_NAME, cardId, sortHand } from '../../../shared/cards';
 import { PixelSuit } from '../pixel';
+import { MyCharms, SeatCharms, Shop } from './Shop';
+import { rankLabel } from '../../../shared/cards';
 import { socket } from '../socket';
 import { CardView } from './CardView';
 import { ScoreSheet } from './ScoreSheet';
@@ -83,9 +85,16 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
             </span>
           )}
           {view.modifier === 'noTrump' && view.phase !== 'bidding' && <span className="trump-badge">Kozsuz</span>}
+          {view.finalHand && <span className="mod-badge final">FİNAL ×2</span>}
           {view.modifier && (
             <span className="mod-badge" title={MODIFIER_INFO[view.modifier].desc}>
               {MODIFIER_INFO[view.modifier].name}
+            </span>
+          )}
+          {view.special && (
+            <span className={`special-badge ${view.modifier === 'bomb' ? 'bomb' : 'golden'}`} title={MODIFIER_INFO[view.modifier!].desc}>
+              {view.modifier === 'bomb' ? '💣' : '★'} {rankLabel(view.special.rank)}
+              <SuitIcon suit={view.special.suit} />
             </span>
           )}
         </div>
@@ -109,7 +118,15 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
 
         <div className={`trick ${showingLast ? 'collected' : ''}`}>
           {centerCards.map((tc) => (
-            <CardView key={cardId(tc.card)} card={tc.card} className={`in-trick at-${pos(tc.seat)}`} />
+            <CardView
+              key={cardId(tc.card)}
+              card={tc.card}
+              className={`in-trick at-${pos(tc.seat)} ${
+                view.special && view.special.suit === tc.card.suit && view.special.rank === tc.card.rank
+                  ? `special-${view.modifier === 'bomb' ? 'bomb' : 'golden'}`
+                  : ''
+              }`}
+            />
           ))}
           {showingLast && view.phase === 'playing' && (
             <div className="trick-winner">{nameOf(view.lastTrick!.winner)} aldı</div>
@@ -127,6 +144,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
         </div>
 
         {arcade && swapTarget === null && <PowerBar view={view} onAck={onAck} onSwapPick={setSwapTarget} />}
+        {arcade && swapTarget === null && <MyCharms view={view} />}
         {swapTarget !== null && (
           <div className="panel swap-panel">
             <span>
@@ -147,6 +165,8 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
             const ok = swapTarget === null && view.phase === 'playing' && myTurn && legal.has(id);
             // fan the hand out in a gentle arc
             const off = i - (hand.length - 1) / 2;
+            const sp = view.special;
+            const special = sp && sp.suit === c.suit && sp.rank === c.rank ? (view.modifier === 'bomb' ? 'bomb' : 'golden') : '';
             return (
               <CardView
                 key={id}
@@ -156,6 +176,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                   ['--fan' as string]: `${off * 1.6}deg`,
                   ['--arc' as string]: `${off * off * 0.22}px`,
                 }}
+                className={special ? `special-${special}` : undefined}
                 playable={ok || swapTarget !== null}
                 dimmed={swapTarget === null && view.phase === 'playing' && myTurn && !ok}
                 onClick={
@@ -171,7 +192,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
         </div>
       </section>
 
-      {view.phase === 'handEnd' && <HandSummary view={view} />}
+      {view.phase === 'handEnd' && <HandSummary view={view} onAck={onAck} />}
       {view.phase === 'gameOver' && <GameOver view={view} onLeave={onLeave} onScores={() => setShowScores(true)} />}
       {showScores && <ScoreSheet view={view} onClose={() => setShowScores(false)} />}
     </div>
@@ -216,6 +237,7 @@ function SeatBadge({
         <div className="seat-warn">{s.botStandIn ? 'bot oynuyor' : 'bağlantı yok'}</div>
       )}
       {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
+      {position !== 'bottom' && <SeatCharms view={view} seat={seat} />}
       <SeatPowers view={view} seat={seat} />
       {bubble && (
         <div key={bubble.id} className={`bubble bubble-${position}`}>
@@ -268,17 +290,19 @@ function TrumpPanel({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void
   );
 }
 
-function HandSummary({ view }: { view: PlayerView }) {
+function HandSummary({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void }) {
   const h = view.history[view.history.length - 1];
   if (!h) return null;
   const made = h.made ?? h.tricks[h.bidder] >= h.bid;
   return (
     <div className="overlay soft">
       {made && <Confetti />}
-      <div className="modal summary">
+      <div className={`modal summary ${view.shop ? 'with-shop' : ''}`}>
         {!made && <div className="stamp">BATTI!</div>}
-        <h2>{view.handNo}. el bitti</h2>
-        {h.modifier && <p className="hint">El kartı: {MODIFIER_INFO[h.modifier].name}</p>}
+        <h2>
+          {view.handNo}. el bitti{h.final ? ' · Final ×2' : ''}
+        </h2>
+        {h.modifier && <p className="hint mod-hint">El kartı: {MODIFIER_INFO[h.modifier].name}</p>}
         <p className={made ? 'good' : 'bad'}>
           {view.seats[h.bidder].name} {h.bid} ihaleyi{' '}
           {made ? `tutturdu (${h.tricks[h.bidder]} el)` : `tutturamadı, battı (${h.tricks[h.bidder]} el)`}
@@ -302,7 +326,11 @@ function HandSummary({ view }: { view: PlayerView }) {
             ))}
           </ul>
         )}
-        <p className="hint">Sonraki el birazdan dağıtılıyor…</p>
+        {view.mode === 'arcade' ? (
+          <Shop view={view} onAck={onAck} />
+        ) : (
+          <p className="hint">Sonraki el birazdan dağıtılıyor…</p>
+        )}
       </div>
     </div>
   );

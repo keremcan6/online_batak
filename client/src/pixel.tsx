@@ -277,3 +277,37 @@ export function PowerIcon({ power, className }: { power: string; className?: str
     />
   );
 }
+
+// ---------- charm icons (original pixel art) ----------
+
+const CHARM_ROWS: Record<string, string[]> = {
+  royal: ['.........', 'o...o...o', 'oo.ooo.oo', 'ooooooooo', 'oroobooro', 'ooooooooo', '.........'],
+  lowly: ['.........', '..kkk....', '..kwk....', '..kwk....', '..kwkkkk.', '.kwwwwwwk', '.kkkkkkkk', '.........'],
+  cutter: ['........w', '.......wk', '......wk.', '.....wk..', '....wk...', '.r.wk....', '.rrk.....', 'rr.......', 'r........'],
+  merchant: ['...kkk...', '....k....', '..koooo..', '.kooooook', '.koookook', '.kooooook', '..kkkkk..'],
+  piggy: ['.........', '.p.ppppp.', 'pppppppp.', 'pkppppppp', 'ppppppppp', '.ppppppp.', '.p.p.p.p.'],
+  snowball: ['...www...', '.wwwwwww.', 'wwwwwwwwb', 'wwwwwwwbb', 'wwwwwwbbb', '.wwwbbbb.', '...bbb...'],
+  insurance: ['....k....', '..bbbbb..', '.bbbbbbb.', 'bbbbbbbbb', 'b.b.k.b.b', '....k....', '....k....', '..k.k....', '...k.....'],
+  pocket: ['.kkkkkkk.', 'kwwwwwwwk', 'kwwwgwwwk', 'kwwgggwwk', 'kwwwgwwwk', 'kwwwwwwwk', '.kkkkkkk.'],
+  streaker: ['....r....', '...rr....', '..rro.r..', '.rroo.rr.', '.rooooor.', '.roooyor.', '..royyr..', '...rrr...'],
+  trumpCounter: ['kkkkkkkkk', 'k.......k', 'k.oo.bb.k', 'k.......k', 'k.bb.oo.k', 'k.......k', 'kkkkkkkkk'],
+};
+
+export function CharmIcon({ charm, className }: { charm: string; className?: string }) {
+  return (
+    <PixelArt
+      rows={CHARM_ROWS[charm] ?? CHARM_ROWS.royal}
+      className={`picon ${className ?? ''}`}
+      palette={{
+        k: '#1c272b',
+        w: '#f7f3ea',
+        b: '#1b8ee0',
+        o: '#f6c140',
+        g: '#45b35a',
+        r: '#e4393b',
+        p: '#f29bb0',
+        y: '#ffe27a',
+      }}
+    />
+  );
+}

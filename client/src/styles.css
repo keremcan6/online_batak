@@ -1662,3 +1662,300 @@ table.scores tfoot td {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* ---------- tılsım: gold, charms, shop ---------- */
+.coin {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  background: var(--gold);
+  border: 2px solid #a8780c;
+  box-shadow: inset -2px -2px 0 #d99a17;
+  border-radius: 2px;
+  margin-right: 0.15em;
+  vertical-align: -0.05em;
+}
+.gold-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  font-weight: 700;
+  color: var(--gold);
+  background: var(--panel-2);
+  border: 2px solid #a8780c;
+  border-radius: 6px;
+  padding: 0 0.4rem;
+  font-size: 1.05rem;
+}
+.gold-chip.tiny {
+  font-size: 0.8rem;
+  padding: 0 0.25rem;
+  border-width: 1px;
+}
+.seat-charms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.2rem;
+}
+.mini-charm {
+  display: inline-grid;
+  place-items: center;
+  background: #5b4a1c;
+  border-radius: 4px;
+  padding: 1px;
+}
+.mini-charm .picon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.my-charms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+.hint.small {
+  font-size: 0.85rem;
+  margin: 0;
+}
+.charm-chip {
+  font: inherit;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.45rem 0.1rem 0.25rem;
+  background: #5b4a1c;
+  border: 2px solid #c79a2b;
+  border-radius: 7px;
+  box-shadow: 0 2px 0 #2c230b;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.charm-chip .picon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.charm-chip em {
+  font-style: normal;
+  color: var(--gold);
+}
+.charm-chip.sell {
+  border-color: var(--red);
+}
+.trump-count {
+  font-size: 0.95rem;
+  background: var(--panel-2);
+  border: 2px solid var(--panel-edge);
+  border-radius: 6px;
+  padding: 0 0.4rem;
+}
+.mod-badge.final {
+  background: var(--gold);
+  color: #3a2a00;
+  text-shadow: none;
+  box-shadow: 0 3px 0 #a8780c;
+  animation: glow-final 1.2s ease-in-out infinite;
+}
+@keyframes glow-final {
+  50% { filter: brightness(1.25); }
+}
+.special-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.4rem;
+  border-radius: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--card);
+  color: #22303a;
+  text-shadow: none;
+}
+.special-badge.golden {
+  box-shadow: 0 0 0 2px var(--gold), 0 3px 0 #a8780c;
+}
+.special-badge.bomb {
+  box-shadow: 0 0 0 2px var(--red), 0 3px 0 var(--red-dk);
+}
+.special-badge .suit-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.card.special-golden {
+  box-shadow: 0 0 0 3px var(--gold), 0 0 14px var(--gold);
+}
+.card.special-bomb {
+  box-shadow: 0 0 0 3px var(--red), 0 0 14px var(--red);
+}
+
+.modal.summary.with-shop {
+  width: min(560px, 100%);
+}
+.shop {
+  margin-top: 0.8rem;
+  border-top: 2px dashed var(--panel-edge);
+  padding-top: 0.6rem;
+}
+.shop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.shop-head h3 {
+  margin: 0;
+  font-size: 1.4rem;
+  color: var(--gold);
+}
+.shop .turn-timer {
+  margin: 0.35rem 0 0.5rem;
+}
+.shop-offers {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.45rem;
+}
+.offer {
+  font: inherit;
+  color: var(--ink);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.15rem;
+  padding: 0.5rem 0.4rem 0.4rem;
+  background: var(--panel-2);
+  border: 2px solid #c79a2b;
+  border-radius: 10px;
+  box-shadow: 0 4px 0 var(--panel-shadow);
+  cursor: pointer;
+  min-height: 7.2rem;
+}
+.offer .picon {
+  width: 2rem;
+  height: 2rem;
+}
+.offer b {
+  font-size: 1.1rem;
+}
+.offer small {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.05;
+}
+.offer.rare {
+  border-color: #4fc3f7;
+  background: linear-gradient(180deg, #1d3a4a, var(--panel-2));
+}
+.offer.power {
+  border-color: #8e78c9;
+  background: linear-gradient(180deg, #33284d, var(--panel-2));
+}
+.offer:active:not(:disabled) {
+  translate: 0 2px;
+  box-shadow: 0 2px 0 var(--panel-shadow);
+}
+.offer:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.offer.sold {
+  border-style: dashed;
+  border-color: var(--panel-edge);
+  color: var(--muted);
+  justify-content: center;
+  cursor: default;
+}
+.offer .price {
+  margin-top: auto;
+  font-weight: 700;
+  color: var(--gold);
+  font-size: 1.1rem;
+}
+.offer .rarity {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.3rem;
+  font-size: 0.75rem;
+  color: #4fc3f7;
+}
+.offer .rarity.power {
+  color: #cbbcff;
+}
+.shop-mine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+.shop-actions {
+  margin-top: 0.6rem;
+  justify-content: space-between;
+}
+
+/* compact hand summary when the shop is open below it */
+.with-shop h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.2rem;
+}
+.with-shop .mod-hint {
+  display: none;
+}
+.with-shop p.good,
+.with-shop p.bad {
+  font-size: 1rem;
+  padding: 0.2rem 0.4rem;
+  margin: 0.3rem 0;
+}
+.with-shop .delta-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin: 0.35rem 0;
+}
+.with-shop .delta-list li {
+  grid-template-columns: 1fr auto auto;
+  gap: 0.35rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.95rem;
+}
+.with-shop .delta-list li > span:nth-child(2) {
+  display: none;
+}
+.with-shop .delta-list li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.with-shop .notes {
+  font-size: 0.85rem;
+  margin: 0.2rem 0;
+}
+.with-shop .shop {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+}
+.with-shop .stamp {
+  top: 0.2rem;
+  font-size: 1.4rem;
+}
+.with-shop .offer {
+  min-height: 0;
+  padding: 0.35rem 0.35rem 0.3rem;
+}
+.with-shop .offer .picon {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.with-shop .shop-actions {
+  position: sticky;
+  bottom: -1rem;
+  background: var(--panel);
+  padding: 0.4rem 0 0.2rem;
+}
