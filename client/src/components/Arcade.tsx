@@ -130,7 +130,14 @@ export function useGameEffects(view: PlayerView) {
         const p = POWER_INFO[e.power].name;
         addFloat(e.seat, p.toUpperCase(), 'power');
         if (e.target !== undefined && e.target === me && e.seat !== me) {
-          addLine(e.power === 'swap' ? `${name(e.seat)} seninle kart takas etti!` : `${name(e.seat)} sana Dürbün tuttu!`, 'warn');
+          addLine(
+            e.power === 'swap'
+              ? `${name(e.seat)} seninle kart takas etti!`
+              : e.power === 'thief'
+                ? `${name(e.seat)} gücünü çaldı!`
+                : `${name(e.seat)} sana Dürbün tuttu!`,
+            'warn',
+          );
         } else {
           addLine(`${name(e.seat)} ${p} kullandı${e.target !== undefined ? ` → ${name(e.target)}` : ''}`);
         }
@@ -141,16 +148,26 @@ export function useGameEffects(view: PlayerView) {
         if (e.seat === me) play('gain');
         addFloat(e.seat, `+${POWER_INFO[e.power].name}`, 'gain');
         addLine(
-          `${name(e.seat)} ${POWER_INFO[e.power].name} kazandı (${e.reason === 'made' ? 'ihaleyi tutturdu' : '3 el seri'})`,
+          `${name(e.seat)} ${POWER_INFO[e.power].name} kazandı (${
+            e.reason === 'made' ? 'ihaleyi tutturdu' : e.reason === 'hunter' ? 'Avcı' : 'seri'
+          })`,
           'good',
         );
         break;
       case 'timeout':
         addLine(`${name(e.seat)} süresi doldu, bot oynadı`, 'warn');
         break;
-      case 'charm':
-        addFloat(e.seat, `${CHARM_INFO[e.charm].name.toUpperCase()}${e.charm === 'snowball' ? '' : ' +1'}`, 'gain');
+      case 'charm': {
+        const label =
+          e.charm === 'snowball' || e.charm === 'longArm'
+            ? '!'
+            : e.charm === 'raider'
+              ? ' +1 altın'
+              : ' +1';
+        addFloat(e.seat, `${CHARM_INFO[e.charm].name.toUpperCase()}${label}`, 'gain');
+        if (e.charm === 'longArm') addLine(`${name(e.seat)} Uzun Kol kullandı (renge uymadı)`, 'warn');
         break;
+      }
       case 'special':
         if (e.special === 'bomb') {
           play('fail');
@@ -243,16 +260,41 @@ export function TurnTimer({ view }: { view: PlayerView }) {
   );
 }
 
+export type CardPick = { power: 'swap'; target: Seat } | { power: 'scepter' };
+
+/** Hover (or keyboard focus) tooltip; on touch screens the tap dialogs explain things instead. */
+export function Tip({ text, children }: { text: string; children: React.ReactNode }) {
+  return (
+    <span className="tip" data-tip={text} tabIndex={-1}>
+      {children}
+    </span>
+  );
+}
+
+/** "Let a bot play for me" toggle. */
+export function AutoButton({ view }: { view: PlayerView }) {
+  const on = view.seats[view.mySeat].auto;
+  return (
+    <button
+      className={`btn ghost small auto-btn ${on ? 'on' : ''}`}
+      onClick={() => socket.emit('setAuto', { on: !on })}
+      title={on ? 'Kontrolü geri al' : 'Botu benim yerime oynat'}
+    >
+      {on ? '🤖 Oto: açık' : '🤖 Oto'}
+    </button>
+  );
+}
+
 /** My power slots and the dialog to use one. */
 export function PowerBar({
   view,
   onAck,
-  onSwapPick,
+  onPick,
 }: {
   view: PlayerView;
   onAck: (r: Ack) => void;
-  /** swap needs a card from my hand: the table switches the hand into pick mode */
-  onSwapPick: (target: Seat) => void;
+  /** swap / scepter need a card from my hand: the table switches the hand into pick mode */
+  onPick: (pick: CardPick) => void;
 }) {
   const [open, setOpen] = useState<PowerId | null>(null);
   const me = view.mySeat;
@@ -261,6 +303,8 @@ export function PowerBar({
   // shield / multiplier only before the first card of the hand
   const early = view.phase !== 'playing' || (view.trick.length === 0 && !view.lastTrick);
   const opponents = ([0, 1, 2, 3] as Seat[]).filter((s) => s !== me && view.seats[s].cardCount > 0);
+  const slots = 2 + (view.seats[me].charms.some((c) => c.id === 'pocket') ? 1 : 0);
+  const targets = open === 'thief' ? ([0, 1, 2, 3] as Seat[]).filter((s) => s !== me && view.seats[s].powers.length > 0) : opponents;
 
   const use = (power: PowerId, target?: Seat) => {
     socket.emit('usePower', { power, target }, (r) => {
@@ -272,13 +316,15 @@ export function PowerBar({
   return (
     <>
       <div className="power-bar">
-        {[0, 1].map((i) => {
+        {Array.from({ length: Math.max(slots, mine.length) }, (_, i) => {
           const p = mine[i];
           return p ? (
-            <button key={i} className="power-slot" disabled={!usable} onClick={() => setOpen(p)}>
-              <PowerIcon power={p} />
-              <span>{POWER_INFO[p].name}</span>
-            </button>
+            <Tip key={i} text={`${POWER_INFO[p].name}: ${POWER_INFO[p].desc}`}>
+              <button className="power-slot" disabled={!usable} onClick={() => setOpen(p)}>
+                <PowerIcon power={p} />
+                <span>{POWER_INFO[p].name}</span>
+              </button>
+            </Tip>
           ) : (
             <div key={i} className="power-slot empty">
               <span>boş</span>
@@ -301,7 +347,23 @@ export function PowerBar({
             <h2>{POWER_INFO[open].name}</h2>
             <p>{POWER_INFO[open].desc}</p>
             <p className="hint">Ne zaman: {POWER_INFO[open].when}</p>
-            {open === 'shield' || open === 'multiplier' ? (
+            {open === 'scepter' ? (
+              <div className="row">
+                <button className="btn" onClick={() => setOpen(null)}>
+                  Vazgeç
+                </button>
+                <button
+                  className="btn primary"
+                  disabled={view.scepter !== null}
+                  onClick={() => {
+                    setOpen(null);
+                    onPick({ power: 'scepter' });
+                  }}
+                >
+                  {view.scepter ? 'Bu elde kullandın' : 'Kart seç'}
+                </button>
+              </div>
+            ) : open === 'shield' || open === 'multiplier' || open === 'secondChance' ? (
               <div className="row">
                 <button className="btn" onClick={() => setOpen(null)}>
                   Vazgeç
@@ -314,14 +376,15 @@ export function PowerBar({
               <>
                 <p>Kime?</p>
                 <div className="target-row">
-                  {opponents.map((s) => (
+                  {targets.length === 0 && <p className="hint">Uygun rakip yok.</p>}
+                  {targets.map((s) => (
                     <button
                       key={s}
                       className="btn blue"
                       onClick={() => {
                         if (open === 'swap') {
                           setOpen(null);
-                          onSwapPick(s);
+                          onPick({ power: 'swap', target: s });
                         } else use(open, s);
                       }}
                     >
@@ -358,9 +421,11 @@ export function SeatPowers({ view, seat }: { view: PlayerView; seat: Seat }) {
       ))}
       {seat !== view.mySeat &&
         s.powers.map((p, i) => (
-          <span key={i} className="mini-power" title={POWER_INFO[p].name}>
-            <PowerIcon power={p} />
-          </span>
+          <Tip key={i} text={`${POWER_INFO[p].name}: ${POWER_INFO[p].desc}`}>
+            <span className="mini-power">
+              <PowerIcon power={p} />
+            </span>
+          </Tip>
         ))}
       {peeks.map((p) => (
         <span key={p.card.suit + p.card.rank} className="peek-chip" title="Dürbünle gördüğün kart">

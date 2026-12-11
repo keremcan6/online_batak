@@ -7,7 +7,7 @@ import { TIMINGS } from '../server/rooms';
 
 type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView; msgs: ChatMessage[]; history?: ChatMessage[] };
 
-Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400, shop: 5000, shopReadyPause: 5 });
+Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400, quickTurn: 400, shop: 5000, shopReadyPause: 5 });
 
 let server: ReturnType<typeof createBatakServer>;
 let url = '';
@@ -347,5 +347,23 @@ describe('oda sunucusu', () => {
     await call((ack) => b.emit('shop', { action: 'ready' }, ack));
     const next = await waitFor(() => a.last?.phase === 'bidding' && a.last.handNo === 2 && a.last);
     expect(next.shop).toBeNull();
+  });
+
+  it('otomatik oyna: bot benim yerime oynar, süre dolmaz, herkes görür, kapatınca sıra bana döner', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Yasin', token: 'token-auto-a01' }, ack));
+    a.emit('setMode', { mode: 'arcade' });
+    for (const seat of [1, 2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.mode === 'arcade');
+    await call((ack) => a.emit('startGame', ack));
+    a.emit('setAuto', { on: true });
+    await waitFor(() => a.last?.seats[0].auto);
+    // a whole hand passes without any timeout for me
+    await waitFor(() => a.last?.phase === 'handEnd', 8000);
+    expect(a.last!.events.some((e) => e.kind === 'timeout')).toBe(false);
+    await waitFor(() => a.last?.seats[0].ready);
+    a.emit('setAuto', { on: false });
+    await waitFor(() => a.last?.seats[0].auto === false);
+    expect(server.rooms.get(code!)).toBeTruthy();
   });
 });

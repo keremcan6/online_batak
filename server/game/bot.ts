@@ -44,7 +44,8 @@ export function botBid(game: Game, seat: Seat): BidValue {
   const hand = game.hands[seat];
   const trump = game.modifier === 'noTrump' ? null : chooseTrumpSuit(hand);
   const est = Math.floor(estimateTricks(hand, trump));
-  return est >= game.minBid ? game.minBid : 'pass';
+  const min = game.minBidFor(seat);
+  return est >= min ? min : 'pass';
 }
 
 /** Cheapest card to throw away: lowest non-trump first. */
@@ -77,8 +78,8 @@ export function botPlay(game: Game, seat: Seat): Card {
   }
 
   const leadSuit = game.trick[0].card.suit;
-  const winning = winningEntry(game.trick, trump).card;
-  const winners = legal.filter((c) => beats(c, winning, leadSuit, trump));
+  const winning = winningEntry(game.trick, trump, game.rankOf).card;
+  const winners = legal.filter((c) => beats(c, winning, leadSuit, trump, game.rankOf));
   if (winners.length === 0) return cheapest(legal, trump);
 
   const lowestWinner = winners.reduce((a, b) => (b.rank < a.rank ? b : a));
@@ -120,6 +121,18 @@ export function botPower(game: Game, seat: Seat): PowerMove | null {
     if (mine.includes('shield') && !game.active[seat].includes('shield')) {
       if (isBidder || est < 1) return { power: 'shield' };
     }
+    if (mine.includes('secondChance') && isBidder && !game.active[seat].includes('secondChance')) {
+      return { power: 'secondChance' };
+    }
+  }
+  if (mine.includes('thief') && game.phase === 'bidding') {
+    const rich = opponents.filter((t) => game.powers[t].length > 0);
+    if (rich.length > 0) return { power: 'thief', target: random(rich) };
+  }
+  if (mine.includes('scepter') && game.phase === 'playing' && game.turn === seat && !game.scepters.some((x) => x.seat === seat)) {
+    // crown a king or queen that isn't the top card yet
+    const crown = hand.filter((c) => c.suit !== trump && (c.rank === 13 || c.rank === 12));
+    if (crown.length > 0) return { power: 'scepter', card: crown[0] };
   }
   if (mine.includes('swap') && game.phase === 'bidding' && opponents.length > 0 && hand.length > 0) {
     return { power: 'swap', target: random(opponents), card: cheapest(hand, trump) };
@@ -145,7 +158,14 @@ const BOT_CHARM_ORDER: CharmId[] = [
   'streaker',
   'piggy',
   'merchant',
+  'lightStep',
+  'longArm',
+  'hunter',
+  'raider',
+  'earlyTrump',
+  'sixthSense',
   'trumpCounter',
+  'haggler',
 ];
 
 /** Spend gold in the shop, then say ready. Never rerolls. */

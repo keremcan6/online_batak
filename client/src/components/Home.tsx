@@ -86,7 +86,7 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
         <ul>
           <li>
             Her elin başında bir el kartı çekilir: Çifte Puan, Kozsuz El, Son El Bonusu, Tam İsabet, Ağır Ceza, Altın
-            Kart (o kartın düştüğü eli alan +2) veya Bomba (o kartın düştüğü eli alan −3).
+            Kart (o kartın düştüğü eli alan +2), Bomba (o kartın düştüğü eli alan −3) veya Hızlı El.
           </li>
           <li>Herkes 1 güçle başlar (en fazla 2). İhaleyi tutturan ya da üst üste 3 el alan yeni güç kazanır.</li>
           <li>
@@ -104,6 +104,12 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
             deyince sonraki el dağıtılır.
           </li>
           <li>Son el Final Eli: bütün puanlar ×2.</li>
+          <li>
+            Kural büken tılsımlar da var: Hafif Adım (büyütmek zorunda değilsin), Erken Koz, Uzun Kol (elde bir kez renge
+            uymama), Pazarlıkçı (4’ten ihale), Altıncı His. Tılsımların üstüne gelince ya da dokununca ne yaptıkları yazar.
+          </li>
+          <li>Hırsız rakibin gücünü çalar, Asa bir kartını rengin en büyüğü yapar, İkinci Şans 1 farkla batmaktan kurtarır.</li>
+          <li>Hızlı El kartında hamle süresi 7 saniye. İşin varsa “🤖 Oto” ile koltuğunu bota bırakıp izleyebilirsin.</li>
         </ul>
       </details>
     </div>

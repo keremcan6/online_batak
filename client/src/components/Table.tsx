@@ -9,7 +9,17 @@ import { rankLabel } from '../../../shared/cards';
 import { socket } from '../socket';
 import { CardView } from './CardView';
 import { ScoreSheet } from './ScoreSheet';
-import { Confetti, EffectsLayer, MuteButton, PowerBar, SeatPowers, TurnTimer, useGameEffects } from './Arcade';
+import {
+  AutoButton,
+  Confetti,
+  EffectsLayer,
+  MuteButton,
+  PowerBar,
+  SeatPowers,
+  TurnTimer,
+  useGameEffects,
+  type CardPick,
+} from './Arcade';
 import { MODIFIER_INFO } from '../../../shared/arcade';
 import { play } from '../sfx';
 
@@ -30,7 +40,7 @@ function SuitIcon({ suit }: { suit: Suit }) {
 
 export function Table({ view, onLeave, onAck, chat }: Props) {
   const [showScores, setShowScores] = useState(false);
-  const [swapTarget, setSwapTarget] = useState<Seat | null>(null);
+  const [pick, setPick] = useState<CardPick | null>(null);
   const bubbles = useRecentBySeat(chat.messages);
   const fx = useGameEffects(view);
   const arcade = view.mode === 'arcade';
@@ -46,13 +56,18 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
 
   // leave swap-pick mode if the moment has passed
   useEffect(() => {
-    if (swapTarget !== null && !['bidding', 'trump', 'playing'].includes(view.phase)) setSwapTarget(null);
-  }, [view.phase, swapTarget]);
+    if (pick !== null && !['bidding', 'trump', 'playing'].includes(view.phase)) setPick(null);
+  }, [view.phase, pick]);
 
-  const pickSwapCard = (id: string) => {
-    socket.emit('usePower', { power: 'swap', target: swapTarget!, card: id }, onAck);
-    setSwapTarget(null);
+  const pickCard = (id: string) => {
+    if (!pick) return;
+    socket.emit('usePower', { power: pick.power, target: pick.power === 'swap' ? pick.target : undefined, card: id }, onAck);
+    setPick(null);
   };
+  const swapTarget = pick !== null ? pick : null;
+  const isScepter = (card: { suit: string; rank: number }) =>
+    (view.scepter && view.scepter.suit === card.suit && view.scepter.rank === card.rank) ||
+    view.sceptersPlayed.includes(cardId(card as never));
 
   const leave = () => {
     if (confirm('Oyundan çıkmak istiyor musun? Yerine bot oynayacak.')) onLeave();
@@ -99,6 +114,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
           )}
         </div>
         <div className="topbar-right">
+          <AutoButton view={view} />
           <MuteButton />
           <ChatButton unread={chat.unread} onClick={chat.open} />
           <button className="btn ghost small" onClick={() => setShowScores(true)}>
@@ -125,7 +141,7 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                 view.special && view.special.suit === tc.card.suit && view.special.rank === tc.card.rank
                   ? `special-${view.modifier === 'bomb' ? 'bomb' : 'golden'}`
                   : ''
-              }`}
+              } ${view.sceptersPlayed.includes(cardId(tc.card)) ? 'scepter' : ''}`}
             />
           ))}
           {showingLast && view.phase === 'playing' && (
@@ -143,14 +159,22 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
           </div>
         </div>
 
-        {arcade && swapTarget === null && <PowerBar view={view} onAck={onAck} onSwapPick={setSwapTarget} />}
+        {arcade && swapTarget === null && <PowerBar view={view} onAck={onAck} onPick={setPick} />}
         {arcade && swapTarget === null && <MyCharms view={view} />}
         {swapTarget !== null && (
           <div className="panel swap-panel">
             <span>
-              Takas: <b>{nameOf(swapTarget)}</b> oyuncusuna vereceğin kartı seç
+              {pick?.power === 'swap' ? (
+                <>
+                  Takas: <b>{nameOf(pick.target)}</b> oyuncusuna vereceğin kartı seç
+                </>
+              ) : (
+                <>
+                  Asa: en büyük sayılacak kartını seç (as olmasın)
+                </>
+              )}
             </span>
-            <button className="btn small" onClick={() => setSwapTarget(null)}>
+            <button className="btn small" onClick={() => setPick(null)}>
               Vazgeç
             </button>
           </div>
@@ -176,12 +200,12 @@ export function Table({ view, onLeave, onAck, chat }: Props) {
                   ['--fan' as string]: `${off * 1.6}deg`,
                   ['--arc' as string]: `${off * off * 0.22}px`,
                 }}
-                className={special ? `special-${special}` : undefined}
+                className={[special ? `special-${special}` : '', isScepter(c) ? 'scepter' : ''].join(' ')}
                 playable={ok || swapTarget !== null}
                 dimmed={swapTarget === null && view.phase === 'playing' && myTurn && !ok}
                 onClick={
                   swapTarget !== null
-                    ? () => pickSwapCard(id)
+                    ? () => pickCard(id)
                     : ok
                       ? () => socket.emit('playCard', { card: id }, onAck)
                       : undefined
@@ -237,6 +261,7 @@ function SeatBadge({
         <div className="seat-warn">{s.botStandIn ? 'bot oynuyor' : 'bağlantı yok'}</div>
       )}
       {s.isBot && position !== 'bottom' && <div className="seat-bot">bot</div>}
+      {s.auto && !s.isBot && <div className="seat-bot">🤖 otomatik</div>}
       {position !== 'bottom' && <SeatCharms view={view} seat={seat} />}
       <SeatPowers view={view} seat={seat} />
       {bubble && (
@@ -254,7 +279,7 @@ function BidPanel({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => void }
   return (
     <div className="panel">
       <div className="panel-title">
-        {view.highBid > 0 ? `En yüksek: ${view.highBid}` : 'İhale 5’ten başlar'} — kaç el alırsın?
+        {view.highBid > 0 ? `En yüksek: ${view.highBid}` : `İhale ${view.minBid}’ten başlar`} — kaç el alırsın?
       </div>
       <div className="bid-buttons">
         {options.map((b) => (

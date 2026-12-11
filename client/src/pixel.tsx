@@ -223,6 +223,9 @@ export function FacePortrait({ suit, rank, className }: { suit: Suit; rank: numb
 // ---------- power icons (original pixel art) ----------
 
 const POWER_ROWS: Record<string, string[]> = {
+  thief: ['..kkkkk..', '.kkkkkkk.', 'kkwkkkwkk', 'kkkkkkkkk', '.kkkkkkk.', '..rrrrr..', '.rrrrrrr.', 'rrrrrrrrr'],
+  scepter: ['...o.o...', '..ooooo..', '...ooo...', '....o....', '....o....', '....o....', '....o....', '...ooo...'],
+  secondChance: ['...ggg...', '.gg...gg.', 'g.......g', 'g.....ggg', 'g......g.', '.g.......', '..gg..g..', '....gg...'],
   shield: [
     '.kkkkkkk.',
     'kwwwkbbbk',
@@ -281,6 +284,13 @@ export function PowerIcon({ power, className }: { power: string; className?: str
 // ---------- charm icons (original pixel art) ----------
 
 const CHARM_ROWS: Record<string, string[]> = {
+  lightStep: ['.........', '......ww.', '.....www.', '....www..', '..wwww...', '.wwww....', 'ww.......', '.........'],
+  earlyTrump: ['....r....', '...rrr...', '..rrrrr..', '.rrrrrrr.', '..rrrrr..', '...rrr...', '....r....', '..ooooo..'],
+  longArm: ['.........', 'pppppp...', '.....pp..', '......pp.', '.......pk', '......pkk', '.......k.', '.........'],
+  haggler: ['.........', '.ooo..ww.', 'ooooowwww', 'ooooowwww', '.ooo..ww.', '...o..w..', '.........'],
+  sixthSense: ['.........', '..bbbbb..', '.bwwwwwb.', 'bwwbkbwwb', '.bwwwwwb.', '..bbbbb..', '....b....', '...bbb...'],
+  hunter: ['....k....', '...kwk...', '..kwwwk..', '.kwwkwwk.', 'kwwkkkwwk', '.kwwkwwk.', '..kwwwk..', '...kwk...', '....k....'],
+  raider: ['.........', '..kkkkk..', '.kwkwkwk.', '.kkkkkkk.', '.koooook.', '.kooooook', '..kkkkk..'],
   royal: ['.........', 'o...o...o', 'oo.ooo.oo', 'ooooooooo', 'oroobooro', 'ooooooooo', '.........'],
   lowly: ['.........', '..kkk....', '..kwk....', '..kwk....', '..kwkkkk.', '.kwwwwwwk', '.kkkkkkkk', '.........'],
   cutter: ['........w', '.......wk', '......wk.', '.....wk..', '....wk...', '.r.wk....', '.rrk.....', 'rr.......', 'r........'],

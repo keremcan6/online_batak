@@ -25,7 +25,8 @@ export type ModifierId =
   | 'exactBonus'
   | 'heavyPenalty'
   | 'golden'
-  | 'bomb';
+  | 'bomb'
+  | 'quick';
 
 /** Arcade: match-long passive charms bought in the shop between hands. */
 export type CharmId =
@@ -38,11 +39,18 @@ export type CharmId =
   | 'insurance'
   | 'pocket'
   | 'streaker'
-  | 'trumpCounter';
+  | 'trumpCounter'
+  | 'lightStep'
+  | 'earlyTrump'
+  | 'longArm'
+  | 'haggler'
+  | 'sixthSense'
+  | 'hunter'
+  | 'raider';
 
 export interface CharmState {
   id: CharmId;
-  /** snowball: current payout, insurance: uses left */
+  /** snowball: current payout, insurance: uses left, longArm: 1 = unused this hand, hunter: cuts counted */
   value: number;
 }
 
@@ -61,7 +69,7 @@ export interface ShopView {
 }
 
 /** Arcade: single-use power cards, 2 slots per player. */
-export type PowerId = 'shield' | 'scope' | 'multiplier' | 'swap';
+export type PowerId = 'shield' | 'scope' | 'multiplier' | 'swap' | 'thief' | 'scepter' | 'secondChance';
 
 /** Public things that happened, used by clients for sounds and effects. */
 export type GameEventData =
@@ -72,7 +80,7 @@ export type GameEventData =
   | { kind: 'trick'; seat: Seat; streak: number }
   | { kind: 'handEnd'; bidder: Seat; made: boolean }
   | { kind: 'power'; seat: Seat; power: PowerId; target?: Seat }
-  | { kind: 'powerGained'; seat: Seat; power: PowerId; reason: 'start' | 'made' | 'streak' }
+  | { kind: 'powerGained'; seat: Seat; power: PowerId; reason: 'start' | 'made' | 'streak' | 'hunter' }
   | { kind: 'timeout'; seat: Seat }
   | { kind: 'charm'; seat: Seat; charm: CharmId }
   | { kind: 'special'; seat: Seat; special: 'golden' | 'bomb' }
@@ -99,6 +107,8 @@ export interface HandResult {
   notes?: ScoreNote[];
   /** arcade: hand 11, points ×2 */
   final?: boolean;
+  /** arcade: missed by one, rescued by İkinci Şans */
+  saved?: boolean;
   /** did the bidder make it (raw tricks, the multiplier only scales points) */
   made?: boolean;
 }
@@ -122,6 +132,8 @@ export interface SeatView {
   charms: CharmState[];
   /** arcade: done shopping */
   ready: boolean;
+  /** player asked a bot to play for them while they watch */
+  auto: boolean;
 }
 
 export interface PlayerView {
@@ -166,6 +178,10 @@ export interface PlayerView {
   shopMsTotal: number;
   /** trump counter charm: trumps neither played nor in my hand */
   trumpsLeft: number | null;
+  /** my card marked with Asa this hand (private until played) */
+  scepter: Card | null;
+  /** ids of Asa cards already played this hand (public) */
+  sceptersPlayed: string[];
 }
 
 export interface ChatMessage {
@@ -197,6 +213,7 @@ export interface ClientToServer {
   playCard: (p: { card: string }, ack: (r: Ack) => void) => void;
   newMatch: () => void;
   setMode: (p: { mode: GameMode }) => void;
+  setAuto: (p: { on: boolean }) => void;
   usePower: (p: { power: PowerId; target?: Seat; card?: string }, ack: (r: Ack) => void) => void;
   chat: (p: { text: string }, ack: (r: Ack) => void) => void;
   shop: (

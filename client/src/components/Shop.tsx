@@ -3,6 +3,7 @@ import type { Ack, CharmId, CharmState, ClientToServer, PlayerView, Seat } from 
 import { CHARM_INFO, CHARM_SLOTS, POWER_INFO, sellPrice } from '../../../shared/arcade';
 import { CharmIcon, PowerIcon } from '../pixel';
 import { socket } from '../socket';
+import { Tip } from './Arcade';
 import { play } from '../sfx';
 
 type ShopReq = Parameters<ClientToServer['shop']>[0];
@@ -26,6 +27,8 @@ export function GoldChip({ gold, className }: { gold: number; className?: string
 function charmValue(c: CharmState): string | null {
   if (c.id === 'snowball') return `+${c.value}`;
   if (c.id === 'insurance') return `${c.value}×`;
+  if (c.id === 'longArm') return c.value > 0 ? 'hazır' : 'kullanıldı';
+  if (c.id === 'hunter') return `${c.value}/5`;
   return null;
 }
 
@@ -37,9 +40,11 @@ export function SeatCharms({ view, seat }: { view: PlayerView; seat: Seat }) {
     <div className="seat-charms">
       <GoldChip gold={s.gold} className="tiny" />
       {s.charms.map((c) => (
-        <span key={c.id} className="mini-charm" title={`${CHARM_INFO[c.id].name}: ${CHARM_INFO[c.id].desc}`}>
-          <CharmIcon charm={c.id} />
-        </span>
+        <Tip key={c.id} text={`${CHARM_INFO[c.id].name}: ${CHARM_INFO[c.id].desc}`}>
+          <span className="mini-charm">
+            <CharmIcon charm={c.id} />
+          </span>
+        </Tip>
       ))}
     </div>
   );
@@ -56,11 +61,13 @@ export function MyCharms({ view }: { view: PlayerView }) {
         <GoldChip gold={mine.gold} />
         {mine.charms.length === 0 && <span className="hint small">Tılsımların burada görünür</span>}
         {mine.charms.map((c) => (
-          <button key={c.id} className="charm-chip" onClick={() => setOpen(c.id)}>
-            <CharmIcon charm={c.id} />
-            <span>{CHARM_INFO[c.id].name}</span>
-            {charmValue(c) && <em>{charmValue(c)}</em>}
-          </button>
+          <Tip key={c.id} text={CHARM_INFO[c.id].desc}>
+            <button className="charm-chip" onClick={() => setOpen(c.id)}>
+              <CharmIcon charm={c.id} />
+              <span>{CHARM_INFO[c.id].name}</span>
+              {charmValue(c) && <em>{charmValue(c)}</em>}
+            </button>
+          </Tip>
         ))}
         {view.trumpsLeft !== null && <span className="trump-count">Kalan koz: {view.trumpsLeft}</span>}
       </div>
@@ -178,6 +185,7 @@ export function Shop({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => voi
                 me.charms.map((c) => (
                   <button
                     key={c.id}
+                    title={CHARM_INFO[c.id].desc}
                     className="charm-chip sell"
                     onClick={() => {
                       if (confirm(`${CHARM_INFO[c.id].name} ${sellPrice(c.id)} altına satılsın mı?`))

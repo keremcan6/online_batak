@@ -31,8 +31,10 @@ export const TIMINGS = {
   emptyRoom: 15 * 60_000,
   /** arcade: time a human has for each move before a bot moves for them */
   turn: 15_000,
+  /** arcade "Hızlı El" hand */
+  quickTurn: 7_000,
   /** arcade: hand summary + shop between hands; ends early when everyone is ready */
-  shop: 20_000,
+  shop: 45_000,
   /** arcade: short pause after everyone said ready */
   shopReadyPause: 800,
 };
@@ -54,6 +56,8 @@ interface SeatInfo {
   socketId: string | null;
   /** human seat temporarily played by a bot */
   standIn: boolean;
+  /** the player asked a bot to play for them while they watch */
+  auto?: boolean;
   dropTimer?: NodeJS.Timeout;
 }
 
@@ -211,6 +215,13 @@ export class Room {
     this.update();
   }
 
+  setAuto(sock: Sock, on: boolean): void {
+    const seat = this.seatFor(sock);
+    if (seat === null) return;
+    this.seats[seat]!.auto = on;
+    this.update();
+  }
+
   usePower(sock: Sock, power: PowerId, target?: Seat, card?: Card): Ack {
     return this.act(sock, (g, seat) => g.usePower(seat, power, { target, card }));
   }
@@ -286,7 +297,7 @@ export class Room {
 
   private isBotControlled(seat: Seat): boolean {
     const s = this.seats[seat];
-    return !!s && (s.isBot || s.standIn);
+    return !!s && (s.isBot || s.standIn || !!s.auto);
   }
 
   /** Let a bot make the move for `seat` (a bot seat, a stand-in, or a human who timed out). */
@@ -298,6 +309,10 @@ export class Room {
     if (g.phase === 'bidding') g.bid(seat, botBid(g, seat));
     else if (g.phase === 'trump') g.chooseTrump(seat, chooseTrumpSuit(g.hands[seat]));
     else if (g.phase === 'playing') g.play(seat, botPlay(g, seat));
+  }
+
+  private turnTotal(g: Game | null): number {
+    return g?.modifier === 'quick' ? TIMINGS.quickTurn : TIMINGS.turn;
   }
 
   private currentTurnKey(g: Game): string {
@@ -357,7 +372,7 @@ export class Room {
       const key = this.currentTurnKey(g);
       if (key !== this.turnKey) {
         this.turnKey = key;
-        this.turnDeadline = Date.now() + TIMINGS.turn;
+        this.turnDeadline = Date.now() + this.turnTotal(g);
       }
       this.actionTimer = setTimeout(
         () => {
@@ -422,6 +437,7 @@ export class Room {
           gold: g ? g.gold[i] : 0,
           charms: g ? g.charms[i].map((c) => ({ ...c })) : [],
           ready: g ? g.shopReady[i] : false,
+          auto: !!s?.auto,
         };
       }),
       hand: g ? g.hands[seat] : [],
@@ -430,7 +446,7 @@ export class Room {
       turn: g && g.phase !== 'gameOver' && g.phase !== 'handEnd' ? g.turn : null,
       highBid: g?.highBid ?? 0,
       highBidder: g?.highBidder ?? null,
-      minBid: g ? Math.min(g.minBid, MAX_BID + 1) : 5,
+      minBid: g ? Math.min(g.minBidFor(seat), MAX_BID + 1) : 5,
       trump: g?.trump ?? null,
       trumpBroken: g?.trumpBroken ?? false,
       trick: g?.trick ?? [],
@@ -445,13 +461,15 @@ export class Room {
       // only cards that are still in that player's hand
       peeks: g ? g.peeks[seat].filter((p) => g.hands[p.seat].some((c) => sameCard(c, p.card))) : [],
       turnMsLeft: this.turnKey ? Math.max(0, this.turnDeadline - Date.now()) : null,
-      turnMsTotal: TIMINGS.turn,
+      turnMsTotal: this.turnTotal(g),
       special: g?.special ?? null,
       finalHand: g?.finalHand ?? false,
       shop: g ? g.shopView(seat) : null,
       shopMsLeft: g?.arcade && g.phase === 'handEnd' ? Math.max(0, this.shopDeadline - Date.now()) : null,
       shopMsTotal: TIMINGS.shop,
       trumpsLeft: g ? g.trumpsLeft(seat) : null,
+      scepter: g?.scepters.find((x) => x.seat === seat)?.card ?? null,
+      sceptersPlayed: g ? g.scepters.filter((x) => g.played.some((c) => sameCard(c, x.card))).map((x) => cardId(x.card)) : [],
     };
   }
 }

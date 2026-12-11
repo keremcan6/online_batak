@@ -17,11 +17,12 @@ import type {
   TrickCard,
 } from '../../shared/types';
 import { SUITS, sameCard } from '../../shared/cards';
-import { deal, legalCards, nextSeat, winningEntry, type Rng } from './rules';
+import { deal, legalCards, nextSeat, winningEntry, type RankOf, type Rng } from './rules';
 import {
   CHARM_INFO,
   CHARM_POINT_CAP,
   CHARM_SLOTS,
+  HUNTER_CUTS,
   INSURANCE_USES,
   POWER_PRICE,
   SNOWBALL_MAX,
@@ -41,9 +42,10 @@ export const MODIFIERS: ModifierId[] = [
   'heavyPenalty',
   'golden',
   'bomb',
+  'quick',
 ];
 export const CHARMS = Object.keys(CHARM_INFO) as CharmId[];
-export const POWERS: PowerId[] = ['shield', 'scope', 'multiplier', 'swap'];
+export const POWERS: PowerId[] = ['shield', 'scope', 'multiplier', 'swap', 'thief', 'scepter', 'secondChance'];
 export const POWER_SLOTS = 2;
 export const STREAK_FOR_POWER = 3;
 export const LAST_TRICK_BONUS = 3;
@@ -107,6 +109,10 @@ export class Game {
   /** per hand: charm points earned during play, and whom the golden / bomb card went to */
   private charmPoints = [0, 0, 0, 0];
   private specialTaker: Seat | null = null;
+  /** cards marked with the Asa power this hand */
+  scepters: { seat: Seat; card: Card }[] = [];
+  /** effective rank: an Asa card is the top of its suit */
+  readonly rankOf: RankOf = (c) => (this.scepters.some((x) => sameCard(x.card, c)) ? 15 : c.rank);
   events: GameEvent[] = [];
   private eventId = 0;
   private rng: Rng;
@@ -172,6 +178,16 @@ export class Game {
       : modifier !== undefined
         ? modifier
         : pool[Math.floor(this.rng() * pool.length)];
+    this.scepters = [];
+    for (const s of [0, 1, 2, 3] as Seat[]) {
+      const arm = this.charms[s].find((c) => c.id === 'longArm');
+      if (arm) arm.value = 1;
+      if (this.has(s, 'sixthSense')) {
+        const theirs = this.hands[nextSeat(s)];
+        if (theirs.length > 0) this.peeks[s].push({ seat: nextSeat(s), card: theirs[Math.floor(this.rng() * theirs.length)] });
+      }
+      this.checkHunter(s);
+    }
     this.special = null;
     if (this.modifier === 'golden' || this.modifier === 'bomb') {
       const all = this.hands.flat();
@@ -217,12 +233,17 @@ export class Game {
     return Math.max(MIN_BID, this.highBid + 1);
   }
 
+  /** Pazarlıkçı may open the bidding at 4. */
+  minBidFor(seat: Seat): number {
+    return this.highBid === 0 && this.has(seat, 'haggler') ? FORCED_BID : this.minBid;
+  }
+
   bid(seat: Seat, value: BidValue): string | null {
     if (this.phase !== 'bidding') return 'Şu an ihale zamanı değil.';
     if (seat !== this.turn) return 'Sıra sizde değil.';
     if (value !== 'pass') {
-      if (!Number.isInteger(value) || value < this.minBid || value > MAX_BID)
-        return `İhale ${this.minBid} ile ${MAX_BID} arasında olmalı.`;
+      const min = this.minBidFor(seat);
+      if (!Number.isInteger(value) || value < min || value > MAX_BID) return `İhale ${min} ile ${MAX_BID} arasında olmalı.`;
       this.highBid = value;
       this.highBidder = seat;
     }
@@ -261,9 +282,23 @@ export class Game {
     return null;
   }
 
-  legalFor(seat: Seat): Card[] {
+  legalFor(seat: Seat, withLongArm = true): Card[] {
     if (this.phase !== 'playing' || seat !== this.turn) return [];
-    return legalCards(this.hands[seat], this.trick, this.trump, this.trumpBroken);
+    const arcade = this.arcade;
+    return legalCards(this.hands[seat], this.trick, this.trump, this.trumpBroken, {
+      rankOf: this.rankOf,
+      noBeat: arcade && this.has(seat, 'lightStep'),
+      earlyTrump: arcade && this.has(seat, 'earlyTrump'),
+      free: arcade && withLongArm && this.charms[seat].some((c) => c.id === 'longArm' && c.value > 0),
+    });
+  }
+
+  private checkHunter(seat: Seat): void {
+    const h = this.charms[seat].find((c) => c.id === 'hunter');
+    if (h && h.value >= HUNTER_CUTS && this.powers[seat].length < this.powerSlots(seat)) {
+      h.value = 0;
+      this.givePower(seat, 'hunter');
+    }
   }
 
   play(seat: Seat, card: Card): string | null {
@@ -273,6 +308,13 @@ export class Game {
     const idx = hand.findIndex((c) => sameCard(c, card));
     if (idx < 0) return 'Bu kart elinizde yok.';
     if (!this.legalFor(seat).some((c) => sameCard(c, card))) return this.explainIllegal(seat, card);
+    if (this.arcade && !this.legalFor(seat, false).some((c) => sameCard(c, card))) {
+      // only Uzun Kol made this card legal: spend it
+      const arm = this.charms[seat].find((c) => c.id === 'longArm');
+      if (arm) arm.value = 0;
+      this.log({ kind: 'charm', seat, charm: 'longArm' });
+    }
+    const victim = this.trick.length > 0 ? winningEntry(this.trick, this.trump, this.rankOf).seat : null;
 
     const cut = this.trick.length > 0 && card.suit === this.trump && this.trick[0].card.suit !== this.trump;
     hand.splice(idx, 1);
@@ -283,6 +325,16 @@ export class Game {
     if (cut && this.arcade) {
       this.gold[seat] += GOLD.cut;
       if (this.has(seat, 'cutter')) this.addCharmPoint(seat, 'cutter');
+      if (this.has(seat, 'raider') && victim !== null && victim !== seat && this.gold[victim] > 0) {
+        this.gold[victim]--;
+        this.gold[seat]++;
+        this.log({ kind: 'charm', seat, charm: 'raider' });
+      }
+      const hunter = this.charms[seat].find((c) => c.id === 'hunter');
+      if (hunter) {
+        hunter.value = Math.min(HUNTER_CUTS, hunter.value + 1);
+        this.checkHunter(seat);
+      }
     }
 
     if (this.trick.length < 4) {
@@ -290,7 +342,7 @@ export class Game {
       return null;
     }
 
-    const winEntry = winningEntry(this.trick, this.trump);
+    const winEntry = winningEntry(this.trick, this.trump, this.rankOf);
     const winner = winEntry.seat;
     this.tricksWon[winner]++;
     if (this.arcade) {
@@ -329,7 +381,7 @@ export class Game {
 
   // ---------- powers ----------
 
-  private givePower(seat: Seat, reason: 'start' | 'made' | 'streak'): void {
+  private givePower(seat: Seat, reason: 'start' | 'made' | 'streak' | 'hunter'): void {
     if (this.powers[seat].length >= this.powerSlots(seat)) return;
     const power = POWERS[Math.floor(this.rng() * POWERS.length)];
     this.powers[seat].push(power);
@@ -347,16 +399,32 @@ export class Game {
     const idx = this.powers[seat].indexOf(power);
     if (idx < 0) return 'Bu güç sende yok.';
 
-    if (power === 'shield' || power === 'multiplier') {
+    if (power === 'shield' || power === 'multiplier' || power === 'secondChance') {
       if (!this.beforeFirstCard) return 'Bu güç sadece ilk kart atılmadan önce açılabilir.';
       if (this.active[seat].includes(power)) return 'Bu güç bu elde zaten açık.';
       this.active[seat].push(power);
+    } else if (power === 'scepter') {
+      const card = opts.card;
+      const gi = card ? this.hands[seat].findIndex((c) => sameCard(c, card)) : -1;
+      if (gi < 0) return 'Asa için elinden bir kart seç.';
+      if (card!.rank === 14) return 'As zaten en büyük, başka bir kart seç.';
+      if (this.scepters.some((x) => x.seat === seat)) return 'Bu elde zaten bir Asa kullandın.';
+      this.scepters.push({ seat, card: this.hands[seat][gi] });
     } else {
       const target = opts.target;
       if (target === undefined || target === seat || ![0, 1, 2, 3].includes(target)) return 'Bir rakip seç.';
       const theirs = this.hands[target];
       if (theirs.length === 0) return 'Bu oyuncunun elinde kart kalmadı.';
 
+      if (power === 'thief') {
+        const loot = this.powers[target];
+        if (loot.length === 0) return 'Bu oyuncunun çalınacak gücü yok.';
+        const stolen = loot.splice(Math.floor(this.rng() * loot.length), 1)[0];
+        this.powers[seat].splice(idx, 1);
+        this.powers[seat].push(stolen);
+        this.log({ kind: 'power', seat, power, target });
+        return null;
+      }
       if (power === 'scope') {
         const unseen = theirs.filter((c) => !this.peeks[seat].some((p) => p.seat === target && sameCard(p.card, c)));
         if (unseen.length === 0) return 'Bu oyuncunun bütün kartlarını zaten gördün.';
@@ -405,13 +473,16 @@ export class Game {
     const mult = this.active.map((a) => a.includes('multiplier'));
     mult.forEach((m, i) => m && notes.push({ seat: i as Seat, text: `Çarpan: ${tricks[i]} el ×2` }));
 
+    // İkinci Şans: missed by exactly one → no penalty, no bonuses
+    const saved = !made && this.active[bidder].includes('secondChance') && tricks[bidder] === bid - 1;
+    if (saved) notes.push({ seat: bidder, text: 'İkinci şans: batmadı' });
     const delta = tricks.map((t, i) => {
       const pts = mult[i] ? t * 2 : t;
-      if (i === bidder) return made ? pts : -bid;
+      if (i === bidder) return made || saved ? pts : -bid;
       return t > 0 ? pts : -bid;
     });
 
-    if (this.modifier === 'heavyPenalty' && !made) {
+    if (this.modifier === 'heavyPenalty' && !made && !saved) {
       delta[bidder] = -2 * bid;
       notes.push({ seat: bidder, text: `Ağır ceza: −${2 * bid}` });
     }
@@ -482,6 +553,7 @@ export class Game {
       notes,
       made,
       final: this.finalHand || undefined,
+      saved: saved || undefined,
     });
     this.log({ kind: 'handEnd', bidder, made });
     if (this.arcade) this.payout(bidder, made);

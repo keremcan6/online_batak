@@ -30,18 +30,33 @@ export function nextSeat(s: Seat): Seat {
   return ((s + 1) % 4) as Seat;
 }
 
+/** Effective rank of a card (arcade: the scepter power makes a card the top of its suit). */
+export type RankOf = (c: Card) => number;
+const printed: RankOf = (c) => c.rank;
+
 /** Does card a beat card b, given the led suit and trump (null = no-trump hand)? */
-export function beats(a: Card, b: Card, leadSuit: Suit, trump: Suit | null): boolean {
-  if (a.suit === b.suit) return a.rank > b.rank;
+export function beats(a: Card, b: Card, leadSuit: Suit, trump: Suit | null, rankOf: RankOf = printed): boolean {
+  if (a.suit === b.suit) return rankOf(a) > rankOf(b);
   if (trump && a.suit === trump) return true;
   if (trump && b.suit === trump) return false;
   return a.suit === leadSuit;
 }
 
 /** The entry currently winning the (possibly partial) trick. */
-export function winningEntry(trick: TrickCard[], trump: Suit | null): TrickCard {
+export function winningEntry(trick: TrickCard[], trump: Suit | null, rankOf: RankOf = printed): TrickCard {
   const leadSuit = trick[0].card.suit;
-  return trick.reduce((best, cur) => (beats(cur.card, best.card, leadSuit, trump) ? cur : best));
+  return trick.reduce((best, cur) => (beats(cur.card, best.card, leadSuit, trump, rankOf) ? cur : best));
+}
+
+/** Arcade charms that bend the play rules for one player. */
+export interface RuleBends {
+  /** Hafif Adım: no obligation to beat the winning card */
+  noBeat?: boolean;
+  /** Erken Koz: may lead trump before it is broken */
+  earlyTrump?: boolean;
+  /** Uzun Kol (unused this hand): while following, any non-trump card is allowed */
+  free?: boolean;
+  rankOf?: RankOf;
 }
 
 /**
@@ -51,24 +66,37 @@ export function winningEntry(trick: TrickCard[], trump: Suit | null): TrickCard 
  *  - Within the allowed set, the player must beat the currently winning card if able.
  *  - trump = null (arcade no-trump hand): no trump rules at all.
  */
-export function legalCards(hand: Card[], trick: TrickCard[], trump: Suit | null, trumpBroken: boolean): Card[] {
+export function legalCards(
+  hand: Card[],
+  trick: TrickCard[],
+  trump: Suit | null,
+  trumpBroken: boolean,
+  bends: RuleBends = {},
+): Card[] {
   if (hand.length === 0) return [];
   if (trick.length === 0) {
-    if (trump && !trumpBroken) {
+    if (trump && !trumpBroken && !bends.earlyTrump) {
       const nonTrump = hand.filter((c) => c.suit !== trump);
       if (nonTrump.length > 0) return nonTrump;
     }
     return hand;
   }
   const leadSuit = trick[0].card.suit;
-  const winning = winningEntry(trick, trump).card;
+  const rankOf = bends.rankOf ?? printed;
+  const winning = winningEntry(trick, trump, rankOf).card;
 
   let allowed = hand.filter((c) => c.suit === leadSuit);
   if (allowed.length === 0 && trump) allowed = hand.filter((c) => c.suit === trump);
-  if (allowed.length === 0) return hand; // no lead suit, no trump: discard anything
-
-  const higher = allowed.filter((c) => beats(c, winning, leadSuit, trump));
-  return higher.length > 0 ? higher : allowed;
+  if (allowed.length === 0) allowed = hand; // no lead suit, no trump: discard anything
+  else if (!bends.noBeat) {
+    const higher = allowed.filter((c) => beats(c, winning, leadSuit, trump, rankOf));
+    if (higher.length > 0) allowed = higher;
+  }
+  if (bends.free) {
+    const extra = hand.filter((c) => c.suit !== trump && !allowed.includes(c));
+    allowed = [...allowed, ...extra];
+  }
+  return allowed;
 }
 
 /**
