@@ -2,8 +2,9 @@ import type { Server, Socket } from 'socket.io';
 import {
   CHAT_MAX_LENGTH,
   type Ack,
+  type BagId,
   type Card,
-  type CharmId,
+  type ShopAction,
   type ChatMessage,
   type ClientToServer,
   type GameMode,
@@ -58,6 +59,8 @@ interface SeatInfo {
   standIn: boolean;
   /** the player asked a bot to play for them while they watch */
   auto?: boolean;
+  /** arcade starting bag picked in the lobby */
+  bag?: BagId;
   dropTimer?: NodeJS.Timeout;
 }
 
@@ -204,7 +207,13 @@ export class Room {
     if (!this.isHost(sock)) return { ok: false, error: 'Oyunu sadece oda sahibi başlatabilir.' };
     if (this.game && this.game.phase !== 'gameOver') return { ok: false, error: 'Oyun zaten sürüyor.' };
     if (this.seats.some((s) => s === null)) return { ok: false, error: 'Dört koltuk dolmadan oyun başlamaz. Bot ekleyebilirsiniz.' };
-    this.game = new Game({ dealer: Math.floor(Math.random() * 4) as Seat, mode: this.mode });
+    const bagIds: BagId[] = ['esnaf', 'kahin', 'savasci', 'kumarbaz', 'none'];
+    const bags = SEATS.map((i) => {
+      const s = this.seats[i]!;
+      // bots pick a random bag
+      return s.isBot ? bagIds[Math.floor(Math.random() * bagIds.length)] : (s.bag ?? 'none');
+    });
+    this.game = new Game({ dealer: Math.floor(Math.random() * 4) as Seat, mode: this.mode, bags });
     this.update();
     return { ok: true };
   }
@@ -212,6 +221,13 @@ export class Room {
   setMode(sock: Sock, mode: GameMode): void {
     if (!this.isHost(sock) || this.game) return;
     this.mode = mode;
+    this.update();
+  }
+
+  setBag(sock: Sock, bag: BagId): void {
+    const seat = this.seatFor(sock);
+    if (seat === null || this.game) return;
+    this.seats[seat]!.bag = bag;
     this.update();
   }
 
@@ -228,7 +244,7 @@ export class Room {
 
   shopAction(
     sock: Sock,
-    a: { action: 'buyCharm'; index: number } | { action: 'buyPower' } | { action: 'sell'; charm: CharmId } | { action: 'reroll' } | { action: 'ready' },
+    a: ShopAction,
   ): Ack {
     return this.act(sock, (g, seat) => {
       switch (a.action) {
@@ -236,6 +252,10 @@ export class Room {
           return g.buyCharm(seat, a.index);
         case 'buyPower':
           return g.buyPower(seat);
+        case 'buyZodiac':
+          return g.buyZodiac(seat);
+        case 'seal':
+          return g.pickSeal(seat, a.seal);
         case 'sell':
           return g.sellCharm(seat, a.charm);
         case 'reroll':
@@ -307,7 +327,7 @@ export class Room {
       if (pm) g.usePower(seat, pm.power, { target: pm.target, card: pm.card });
     }
     if (g.phase === 'bidding') g.bid(seat, botBid(g, seat));
-    else if (g.phase === 'trump') g.chooseTrump(seat, chooseTrumpSuit(g.hands[seat]));
+    else if (g.phase === 'trump') g.chooseTrump(seat, chooseTrumpSuit(g.visibleHand(seat)));
     else if (g.phase === 'playing') g.play(seat, botPlay(g, seat));
   }
 
@@ -438,9 +458,13 @@ export class Room {
           charms: g ? g.charms[i].map((c) => ({ ...c })) : [],
           ready: g ? g.shopReady[i] : false,
           auto: !!s?.auto,
+          bag: g ? g.bags[i] : (s?.bag ?? 'none'),
+          seals: g ? [...g.seals[i]] : [],
+          zodiac: g ? { ...g.zodiac[i] } : { cut: 0, made: 0, low: 0 },
+          charmPts: g ? g.charmPointsOf(i) : 0,
         };
       }),
-      hand: g ? g.hands[seat] : [],
+      hand: g ? g.visibleHand(seat) : [],
       legal: g ? g.legalFor(seat).map(cardId) : [],
       dealer: g ? g.dealer : 0,
       turn: g && g.phase !== 'gameOver' && g.phase !== 'handEnd' ? g.turn : null,
@@ -448,6 +472,9 @@ export class Room {
       highBidder: g?.highBidder ?? null,
       minBid: g ? Math.min(g.minBidFor(seat), MAX_BID + 1) : 5,
       trump: g?.trump ?? null,
+      boss: g?.boss ?? null,
+      hiddenCards: g ? g.hidden[seat].length : 0,
+      noTrumpTricksLeft: g && g.boss === 'heavyTrump' && g.phase === 'playing' ? Math.max(0, 3 - g.tricksDone) : 0,
       trumpBroken: g?.trumpBroken ?? false,
       trick: g?.trick ?? [],
       lastTrick: g?.lastTrick ?? null,

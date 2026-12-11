@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { Ack, CharmId, CharmState, ClientToServer, PlayerView, Seat } from '../../../shared/types';
-import { CHARM_INFO, CHARM_SLOTS, POWER_INFO, sellPrice } from '../../../shared/arcade';
+import {
+  CHARM_INFO,
+  CHARM_POINT_CAP,
+  CHARM_SLOTS,
+  POWER_INFO,
+  SEAL_INFO,
+  ZODIAC_INFO,
+  charmValueLabel,
+  sellPrice,
+} from '../../../shared/arcade';
 import { CharmIcon, PowerIcon } from '../pixel';
 import { socket } from '../socket';
 import { Tip } from './Arcade';
@@ -25,11 +34,7 @@ export function GoldChip({ gold, className }: { gold: number; className?: string
 }
 
 function charmValue(c: CharmState): string | null {
-  if (c.id === 'snowball') return `+${c.value}`;
-  if (c.id === 'insurance') return `${c.value}×`;
-  if (c.id === 'longArm') return c.value > 0 ? 'hazır' : 'kullanıldı';
-  if (c.id === 'hunter') return `${c.value}/5`;
-  return null;
+  return charmValueLabel(c.id, c.value);
 }
 
 /** Tiny charm icons for a seat badge. */
@@ -69,7 +74,28 @@ export function MyCharms({ view }: { view: PlayerView }) {
             </button>
           </Tip>
         ))}
+        {(Object.keys(mine.zodiac) as (keyof typeof mine.zodiac)[])
+          .filter((z) => mine.zodiac[z] > 0)
+          .map((z) => (
+            <Tip key={z} text={`${ZODIAC_INFO[z].name} (seviye ${mine.zodiac[z]}): ${ZODIAC_INFO[z].desc}`}>
+              <span className="zodiac-chip">
+                ✦ {ZODIAC_INFO[z].name} {mine.zodiac[z]}
+              </span>
+            </Tip>
+          ))}
+        {mine.seals.map((x, i) => (
+          <Tip key={x + i} text={`${SEAL_INFO[x].name}: ${SEAL_INFO[x].desc}`}>
+            <span className="seal-chip">◆ {SEAL_INFO[x].name}</span>
+          </Tip>
+        ))}
         {view.trumpsLeft !== null && <span className="trump-count">Kalan koz: {view.trumpsLeft}</span>}
+        {(mine.charms.length > 0 || mine.charmPts > 0) && ['playing', 'handEnd'].includes(view.phase) && (
+          <Tip text="Bu elde tılsımlardan gelen puan. El başına en fazla 4.">
+            <span className={`cap-chip ${mine.charmPts >= CHARM_POINT_CAP ? 'full' : ''}`}>
+              Tılsım {Math.min(mine.charmPts, CHARM_POINT_CAP)}/{CHARM_POINT_CAP}
+            </span>
+          </Tip>
+        )}
       </div>
       {open && (
         <div className="overlay" onClick={() => setOpen(null)}>
@@ -127,6 +153,21 @@ export function Shop({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => voi
       </div>
       <ShopTimer view={view} />
 
+      {!shop.ready && shop.seals && (
+        <div className="seal-pick">
+          <p>
+            <b>Patron eli geçildi!</b> Bir mühür seç (bedava, maç boyu):
+          </p>
+          <div className="row">
+            {shop.seals.map((x) => (
+              <button key={x} className="btn seal-btn" onClick={() => send({ action: 'seal', seal: x }, onAck, 'gain')}>
+                <b>◆ {SEAL_INFO[x].name}</b>
+                <small>{SEAL_INFO[x].desc}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {shop.ready ? (
         <p className="hint">Hazırsın. Bekleniyor: {waiting.join(', ') || '—'}</p>
       ) : (
@@ -158,7 +199,11 @@ export function Shop({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => voi
             {shop.power ? (
               <button
                 className="offer power"
-                disabled={shop.power.price > me.gold || me.powers.length >= (me.charms.some((c) => c.id === 'pocket') ? 3 : 2)}
+                disabled={
+                  shop.power.price > me.gold ||
+                  me.powers.length >=
+                    Math.min(3, 2 + (me.charms.some((c) => c.id === 'pocket') ? 1 : 0) + (me.seals.includes('armory') ? 1 : 0))
+                }
                 onClick={() => send({ action: 'buyPower' }, onAck, 'gain')}
               >
                 <PowerIcon power={shop.power.power} />
@@ -172,6 +217,24 @@ export function Shop({ view, onAck }: { view: PlayerView; onAck: (r: Ack) => voi
               </button>
             ) : (
               <div className="offer sold">Satıldı</div>
+            )}
+            {shop.zodiac && (
+              <button
+                className="offer zodiac"
+                disabled={shop.zodiac.price > me.gold}
+                onClick={() => send({ action: 'buyZodiac' }, onAck, 'gain')}
+              >
+                <span className="zodiac-star">✦</span>
+                <b>Burç: {ZODIAC_INFO[shop.zodiac.zodiac].name}</b>
+                <small>
+                  {ZODIAC_INFO[shop.zodiac.zodiac].desc} (seviye {me.zodiac[shop.zodiac.zodiac] + 1})
+                </small>
+                <span className="rarity zodiac">kalıcı</span>
+                <span className="price">
+                  <i className="coin" aria-hidden />
+                  {shop.zodiac.price}
+                </span>
+              </button>
             )}
           </div>
           {full && <p className="hint">Tılsım yerin dolu (4). Yeni almak için birini sat.</p>}

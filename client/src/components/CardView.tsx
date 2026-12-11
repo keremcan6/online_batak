@@ -9,9 +9,12 @@ interface Props {
   onClick?: () => void;
   className?: string;
   style?: React.CSSProperties;
+  /** short explanation shown on hover for special cards */
+  tip?: string;
+  onHint?: (tip: string | null) => void;
 }
 
-export function CardView({ card, playable, dimmed, onClick, className = '', style }: Props) {
+export function CardView({ card, playable, dimmed, onClick, className = '', style, tip, onHint }: Props) {
   const face = card.rank >= 11 && card.rank <= 13;
   const ace = card.rank === 14;
   const cls = ['card', `suit-${card.suit}`, playable ? 'playable' : '', dimmed ? 'dimmed' : '', className]
@@ -24,8 +27,14 @@ export function CardView({ card, playable, dimmed, onClick, className = '', styl
       className={cls}
       style={{ ...style, ['--suit' as string]: SUIT_COLOR[card.suit] }}
       onClick={onClick}
-      disabled={!onClick}
-      aria-label={`${SUIT_NAME[card.suit]} ${label}`}
+      disabled={!onClick && !tip}
+      aria-disabled={!onClick || undefined}
+      aria-label={`${SUIT_NAME[card.suit]} ${label}${tip ? ` — ${tip}` : ''}`}
+      title={tip}
+      onMouseEnter={tip && onHint ? () => onHint(tip) : undefined}
+      onMouseLeave={tip && onHint ? () => onHint(null) : undefined}
+      onFocus={tip && onHint ? () => onHint(tip) : undefined}
+      onBlur={tip && onHint ? () => onHint(null) : undefined}
     >
       <span className="corner">
         <span className="rank">{label}</span>

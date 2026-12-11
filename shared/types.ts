@@ -46,7 +46,31 @@ export type CharmId =
   | 'haggler'
   | 'sixthSense'
   | 'hunter'
-  | 'raider';
+  | 'raider'
+  | 'heartLove'
+  | 'spadeOath'
+  | 'clubFox'
+  | 'diamondMaster'
+  | 'smallFry'
+  | 'family'
+  | 'trumpRain'
+  | 'lastAct'
+  | 'candle'
+  | 'purse'
+  | 'warmUp'
+  | 'dice';
+
+/** Arcade boss hands (4th and 8th hand) replace the modifier. */
+export type BossId = 'silent' | 'heavyTrump' | 'blind';
+
+/** Arcade: permanent upgrades, one picked for free after each boss hand. */
+export type SealId = 'wideShop' | 'savings' | 'haggle' | 'armory' | 'treasure';
+
+/** Arcade: permanent per-player levels bought as zodiac cards. */
+export type ZodiacId = 'cut' | 'made' | 'low';
+
+/** Arcade: chosen in the lobby. */
+export type BagId = 'none' | 'esnaf' | 'kahin' | 'savasci' | 'kumarbaz';
 
 export interface CharmState {
   id: CharmId;
@@ -64,6 +88,9 @@ export interface ShopView {
   /** null once bought */
   charms: (ShopOffer | null)[];
   power: { power: PowerId; price: number } | null;
+  zodiac: { zodiac: ZodiacId; price: number } | null;
+  /** after a boss hand: pick one of these for free */
+  seals: SealId[] | null;
   rerollCost: number;
   ready: boolean;
 }
@@ -73,7 +100,7 @@ export type PowerId = 'shield' | 'scope' | 'multiplier' | 'swap' | 'thief' | 'sc
 
 /** Public things that happened, used by clients for sounds and effects. */
 export type GameEventData =
-  | { kind: 'deal'; handNo: number; modifier: ModifierId | null }
+  | { kind: 'deal'; handNo: number; modifier: ModifierId | null; boss?: BossId | null }
   | { kind: 'bid'; seat: Seat; value: BidValue }
   | { kind: 'trump'; seat: Seat; suit: Suit | null }
   | { kind: 'play'; seat: Seat; cut: boolean }
@@ -134,6 +161,12 @@ export interface SeatView {
   ready: boolean;
   /** player asked a bot to play for them while they watch */
   auto: boolean;
+  /** arcade: public progression */
+  bag: BagId;
+  seals: SealId[];
+  zodiac: Record<ZodiacId, number>;
+  /** charm points earned so far this hand (capped at the end) */
+  charmPts: number;
 }
 
 export interface PlayerView {
@@ -182,6 +215,12 @@ export interface PlayerView {
   scepter: Card | null;
   /** ids of Asa cards already played this hand (public) */
   sceptersPlayed: string[];
+  /** arcade boss hand (replaces the modifier) */
+  boss: BossId | null;
+  /** Kör Masa: how many of my own cards are face down right now */
+  hiddenCards: number;
+  /** Ağır Koz: tricks left before trump counts (0 = normal) */
+  noTrumpTricksLeft: number;
 }
 
 export interface ChatMessage {
@@ -214,13 +253,23 @@ export interface ClientToServer {
   newMatch: () => void;
   setMode: (p: { mode: GameMode }) => void;
   setAuto: (p: { on: boolean }) => void;
+  setBag: (p: { bag: BagId }) => void;
   usePower: (p: { power: PowerId; target?: Seat; card?: string }, ack: (r: Ack) => void) => void;
   chat: (p: { text: string }, ack: (r: Ack) => void) => void;
   shop: (
-    p: { action: 'buyCharm'; index: number } | { action: 'buyPower' } | { action: 'sell'; charm: CharmId } | { action: 'reroll' } | { action: 'ready' },
+    p: ShopAction,
     ack: (r: Ack) => void,
   ) => void;
 }
+
+export type ShopAction =
+  | { action: 'buyCharm'; index: number }
+  | { action: 'buyPower' }
+  | { action: 'buyZodiac' }
+  | { action: 'seal'; seal: SealId }
+  | { action: 'sell'; charm: CharmId }
+  | { action: 'reroll' }
+  | { action: 'ready' };
 
 export interface ServerToClient {
   state: (v: PlayerView) => void;

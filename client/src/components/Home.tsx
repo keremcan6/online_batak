@@ -110,6 +110,13 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
           </li>
           <li>Hırsız rakibin gücünü çalar, Asa bir kartını rengin en büyüğü yapar, İkinci Şans 1 farkla batmaktan kurtarır.</li>
           <li>Hızlı El kartında hamle süresi 7 saniye. İşin varsa “🤖 Oto” ile koltuğunu bota bırakıp izleyebilirsin.</li>
+          <li>
+            4. ve 8. el Patron elidir: Sessiz Masa (güç yok), Ağır Koz (ilk 3 el kozsuz) veya Kör Masa (ihalede 6 kartın
+            kapalı). Patron elinde ihaleyi tutturan +3 altın alır; elden sonra herkes bedava bir Mühür seçer.
+          </li>
+          <li>Markette Burç kartları da çıkar: kesiş, ihale tutturma veya küçük kartla alma için kalıcı seviye.</li>
+          <li>Lobide başlangıç çantanı seç: Esnaf, Kâhin, Savaşçı veya Kumarbaz.</li>
+          <li>Tılsımlardan gelen puan el başına en fazla 4’tür.</li>
         </ul>
       </details>
     </div>

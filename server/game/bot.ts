@@ -41,9 +41,11 @@ export function estimateTricks(hand: Card[], trump: Suit | null): number {
 }
 
 export function botBid(game: Game, seat: Seat): BidValue {
-  const hand = game.hands[seat];
+  // Kör Masa: only the visible cards count, scaled up to a full hand
+  const hand = game.visibleHand(seat);
+  const scale = hand.length > 0 ? game.hands[seat].length / hand.length : 1;
   const trump = game.modifier === 'noTrump' ? null : chooseTrumpSuit(hand);
-  const est = Math.floor(estimateTricks(hand, trump));
+  const est = Math.floor(estimateTricks(hand, trump) * scale);
   const min = game.minBidFor(seat);
   return est >= min ? min : 'pass';
 }
@@ -64,7 +66,7 @@ function isMaster(card: Card, game: Game, seat: Seat): boolean {
 }
 
 export function botPlay(game: Game, seat: Seat): Card {
-  const trump = game.trump;
+  const trump = game.playTrump;
   const legal = game.legalFor(seat);
   if (legal.length === 1) return legal[0];
 
@@ -104,10 +106,10 @@ export interface PowerMove {
  *  - scope just to use the slot (frees room for new powers)
  */
 export function botPower(game: Game, seat: Seat): PowerMove | null {
-  if (!game.arcade) return null;
+  if (!game.arcade || game.boss === 'silent') return null;
   const mine = game.powers[seat];
   if (mine.length === 0) return null;
-  const hand = game.hands[seat];
+  const hand = game.visibleHand(seat);
   const trump = game.modifier === 'noTrump' ? null : (game.trump ?? chooseTrumpSuit(hand));
   const est = estimateTricks(hand, trump);
   const isBidder = game.highBidder === seat && game.phase !== 'bidding';
@@ -166,10 +168,25 @@ const BOT_CHARM_ORDER: CharmId[] = [
   'sixthSense',
   'trumpCounter',
   'haggler',
+  'warmUp',
+  'smallFry',
+  'heartLove',
+  'spadeOath',
+  'clubFox',
+  'trumpRain',
+  'family',
+  'dice',
+  'candle',
+  'purse',
+  'lastAct',
+  'diamondMaster',
 ];
 
 /** Spend gold in the shop, then say ready. Never rerolls. */
 export function botShop(game: Game, seat: Seat): void {
+  // free seal first (Hazine pays gold right away)
+  const seals = game.shopView(seat)?.seals;
+  if (seals && seals.length > 0) game.pickSeal(seat, seals.includes('treasure') ? 'treasure' : seals[0]);
   for (let guard = 0; guard < 8; guard++) {
     const shop = game.shopView(seat);
     if (!shop || shop.ready) return;
@@ -179,6 +196,7 @@ export function botShop(game: Game, seat: Seat): void {
       .sort((a, b) => BOT_CHARM_ORDER.indexOf(a.charm) - BOT_CHARM_ORDER.indexOf(b.charm));
     if (offers.length > 0 && game.charms[seat].length < CHARM_SLOTS && !game.buyCharm(seat, offers[0].i)) continue;
     if (shop.power && shop.power.price <= game.gold[seat] && !game.buyPower(seat)) continue;
+    if (shop.zodiac && shop.zodiac.price <= game.gold[seat] && !game.buyZodiac(seat)) continue;
     break;
   }
   game.setReady(seat);

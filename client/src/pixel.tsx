@@ -284,6 +284,18 @@ export function PowerIcon({ power, className }: { power: string; className?: str
 // ---------- charm icons (original pixel art) ----------
 
 const CHARM_ROWS: Record<string, string[]> = {
+  heartLove: ['.........', '.rr...rr.', 'rrrr.rrrr', 'rrrrrrrrr', '.rrrrrrr.', '..rrrrr..', '...rrr...', '....r....'],
+  spadeOath: ['....k....', '...kkk...', '..kkkkk..', '.kkkkkkk.', 'kkkkkkkkk', '.kk.k.kk.', '....k....', '...kkk...'],
+  clubFox: ['...bbb...', '...bbb...', '.bb.b.bb.', 'bbbbbbbbb', '.bb.b.bb.', '....b....', '...bbb...'],
+  diamondMaster: ['....o....', '...ooo...', '..ooooo..', '.ooooooo.', '..ooooo..', '...ooo...', '....o....'],
+  smallFry: ['.........', '.....b...', '..bbbbb.b', '.bwbbbbbb', '..bbbbb.b', '.....b...', '.........'],
+  family: ['.........', '.kk...kk.', '.kk...kk.', '..k.k.k..', '.kkkkkkk.', '.kkkkkkk.', '.k.....k.'],
+  trumpRain: ['.b..b..b.', '..b..b..b', '.........', '....k....', '...kkk...', '..kkkkk..', '.kkkkkkk.', '....k....'],
+  lastAct: ['rrrrrrrrr', 'r.rrrrr.r', 'r..rrr..r', 'r...r...r', 'r...r...r', 'r..rrr..r', 'rrrrrrrrr'],
+  candle: ['....o....', '...oyo...', '....o....', '...www...', '...www...', '...www...', '...www...', '..kkkkk..'],
+  purse: ['...kkk...', '..k...k..', '.ooooooo.', 'ooooooooo', 'ooookoooo', 'ooooooooo', '.ooooooo.'],
+  warmUp: ['....r....', '...rr....', '...rro...', '..rrooo..', '..roooor.', '.rooyyor.', '.royyyor.', '..rrrrr..'],
+  dice: ['kkkkkkkkk', 'kwwwwwwwk', 'kwkwwwkwk', 'kwwwkwwwk', 'kwkwwwkwk', 'kwwwwwwwk', 'kkkkkkkkk'],
   lightStep: ['.........', '......ww.', '.....www.', '....www..', '..wwww...', '.wwww....', 'ww.......', '.........'],
   earlyTrump: ['....r....', '...rrr...', '..rrrrr..', '.rrrrrrr.', '..rrrrr..', '...rrr...', '....r....', '..ooooo..'],
   longArm: ['.........', 'pppppp...', '.....pp..', '......pp.', '.......pk', '......pkk', '.......k.', '.........'],
