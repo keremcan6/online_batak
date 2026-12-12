@@ -16,6 +16,9 @@ import {
 import { cardId, sameCard } from '../shared/cards';
 import { Game, MAX_BID } from './game/game';
 import { botBid, botPlay, botPower, botShop, chooseTrumpSuit } from './game/bot';
+import { KomboGame } from './kombo/game';
+import { botMove as komboBotMove, botShop as komboBotShop } from './kombo/bot';
+import type { KomboAction, KomboView } from '../shared/kombo';
 
 export type IO = Server<ClientToServer, ServerToClient>;
 export type Sock = Socket<ClientToServer, ServerToClient>;
@@ -38,9 +41,13 @@ export const TIMINGS = {
   shop: 45_000,
   /** arcade: short pause after everyone said ready */
   shopReadyPause: 800,
+  /** kombo: time for one move (draw + discard) */
+  komboTurn: 20_000,
+  /** kombo: round summary + shop */
+  komboShop: 35_000,
 };
 // Speed everything up for local testing: BATAK_FAST=1 npm start
-if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 100, handEnd: 600, reconnectGrace: 3000, shop: 1500, shopReadyPause: 100 });
+if (process.env.BATAK_FAST) Object.assign(TIMINGS, { botThink: 60, afterTrick: 100, handEnd: 600, reconnectGrace: 3000, shop: 1500, shopReadyPause: 100, komboShop: 1500 });
 
 const BOT_NAMES = ['Bot Ayşe', 'Bot Mehmet', 'Bot Zeynep', 'Bot Ali'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPRSTUVYZ23456789';
@@ -70,6 +77,7 @@ export class Room {
   seats: (SeatInfo | null)[] = [null, null, null, null];
   hostToken: string | null = null;
   game: Game | null = null;
+  kombo: KomboGame | null = null;
   mode: GameMode = 'classic';
   chat: ChatMessage[] = [];
   private chatId = 0;
@@ -82,6 +90,11 @@ export class Room {
   /** the hand whose shop is open, and when it closes */
   private shopHand = 0;
   private shopDeadline = 0;
+
+  /** a match (of any mode) is running or finished but not yet back in the lobby */
+  get started(): boolean {
+    return this.game !== null || this.kombo !== null;
+  }
 
   constructor(
     readonly code: string,
@@ -100,7 +113,7 @@ export class Room {
     let seat = this.seatOfToken(token);
 
     if (seat === null) {
-      if (!this.game) {
+      if (!this.started) {
         seat = SEATS.find((i) => this.seats[i] === null) ?? null;
         if (seat === null) return { ok: false, error: 'Oda dolu.' };
       } else {
@@ -162,7 +175,7 @@ export class Room {
   private dropSeat(seat: Seat): void {
     const info = this.seats[seat];
     if (!info || info.socketId) return;
-    if (!this.game) this.seats[seat] = null;
+    if (!this.started) this.seats[seat] = null;
     else info.standIn = true;
     if (info.token === this.hostToken) this.pickNewHost();
     this.update();
@@ -178,7 +191,7 @@ export class Room {
     if (!info || info.socketId !== sock.id) return;
     clearTimeout(info.dropTimer);
     const wasHost = info.token === this.hostToken;
-    if (!this.game) this.seats[seat] = null;
+    if (!this.started) this.seats[seat] = null;
     else Object.assign(info, { isBot: true, token: null, socketId: null, standIn: false, name: info.name + ' (bot)' });
     if (wasHost) this.pickNewHost();
     this.update();
@@ -190,7 +203,7 @@ export class Room {
   }
 
   addBot(sock: Sock, seat: Seat): void {
-    if (this.game || !this.isHost(sock) || this.seats[seat]) return;
+    if (this.started || !this.isHost(sock) || this.seats[seat]) return;
     const used = new Set(this.seats.map((s) => s?.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${seat + 1}`;
     this.seats[seat] = { name, token: null, isBot: true, socketId: null, standIn: false };
@@ -198,14 +211,15 @@ export class Room {
   }
 
   removeBot(sock: Sock, seat: Seat): void {
-    if (this.game || !this.isHost(sock) || !this.seats[seat]?.isBot) return;
+    if (this.started || !this.isHost(sock) || !this.seats[seat]?.isBot) return;
     this.seats[seat] = null;
     this.update();
   }
 
   start(sock: Sock): Ack {
     if (!this.isHost(sock)) return { ok: false, error: 'Oyunu sadece oda sahibi başlatabilir.' };
-    if (this.game && this.game.phase !== 'gameOver') return { ok: false, error: 'Oyun zaten sürüyor.' };
+    if ((this.game && this.game.phase !== 'gameOver') || (this.kombo && this.kombo.phase !== 'gameOver'))
+      return { ok: false, error: 'Oyun zaten sürüyor.' };
     if (this.seats.some((s) => s === null)) return { ok: false, error: 'Dört koltuk dolmadan oyun başlamaz. Bot ekleyebilirsiniz.' };
     const bagIds: BagId[] = ['esnaf', 'kahin', 'savasci', 'kumarbaz', 'none'];
     const bags = SEATS.map((i) => {
@@ -213,20 +227,27 @@ export class Room {
       // bots pick a random bag
       return s.isBot ? bagIds[Math.floor(Math.random() * bagIds.length)] : (s.bag ?? 'none');
     });
+    if (this.mode === 'kombo') {
+      this.game = null;
+      this.kombo = new KomboGame();
+      this.update();
+      return { ok: true };
+    }
+    this.kombo = null;
     this.game = new Game({ dealer: Math.floor(Math.random() * 4) as Seat, mode: this.mode, bags });
     this.update();
     return { ok: true };
   }
 
   setMode(sock: Sock, mode: GameMode): void {
-    if (!this.isHost(sock) || this.game) return;
+    if (!this.isHost(sock) || this.started) return;
     this.mode = mode;
     this.update();
   }
 
   setBag(sock: Sock, bag: BagId): void {
     const seat = this.seatFor(sock);
-    if (seat === null || this.game) return;
+    if (seat === null || this.started) return;
     this.seats[seat]!.bag = bag;
     this.update();
   }
@@ -266,10 +287,45 @@ export class Room {
     });
   }
 
+  komboAction(sock: Sock, a: KomboAction, card: Card | null): Ack {
+    const seat = this.seatFor(sock);
+    const k = this.kombo;
+    if (!k || seat === null) return { ok: false, error: 'Oyunda değilsiniz.' };
+    let err: string | null;
+    switch (a.action) {
+      case 'draw':
+        err = k.draw(seat, a.from);
+        break;
+      case 'discard':
+        err = card ? k.discard(seat, card, a.knock) : 'Geçersiz kart.';
+        break;
+      case 'buyCharm':
+        err = k.buyCharm(seat, a.index);
+        break;
+      case 'buyLevel':
+        err = k.buyLevel(seat);
+        break;
+      case 'sell':
+        err = k.sell(seat, a.charm);
+        break;
+      case 'reroll':
+        err = k.reroll(seat);
+        break;
+      case 'ready':
+        err = k.setReady(seat);
+        break;
+    }
+    if (err) return { ok: false, error: err };
+    this.update();
+    return { ok: true };
+  }
+
   newMatch(sock: Sock): void {
-    if (!this.isHost(sock) || this.game?.phase !== 'gameOver') return;
+    const over = this.game?.phase === 'gameOver' || this.kombo?.phase === 'gameOver';
+    if (!this.isHost(sock) || !over) return;
     // Back to lobby with the same people; bots replacing departed players stay.
     this.game = null;
+    this.kombo = null;
     SEATS.forEach((i) => {
       const s = this.seats[i];
       if (s && s.standIn) this.seats[i] = null;
@@ -341,8 +397,59 @@ export class Room {
   }
 
   /** Schedule whatever the server must do on its own: bot moves, turn timeouts, next deal. */
+  private scheduleKombo(k: KomboGame): void {
+    if (k.phase === 'gameOver') {
+      this.turnKey = '';
+      return;
+    }
+    if (k.phase === 'roundEnd') {
+      this.turnKey = '';
+      if (this.shopHand !== k.round) {
+        this.shopHand = k.round;
+        this.shopDeadline = Date.now() + TIMINGS.komboShop;
+      }
+      for (const s of SEATS) {
+        if (k.ready[s]) continue;
+        if (this.isBotControlled(s)) komboBotShop(k, s);
+        else if (!this.seats[s]?.socketId) k.setReady(s);
+      }
+      const wait = k.allReady ? TIMINGS.shopReadyPause : Math.max(0, this.shopDeadline - Date.now());
+      this.actionTimer = setTimeout(() => {
+        if (this.kombo !== k || k.phase !== 'roundEnd') return;
+        k.nextRound();
+        this.update();
+      }, wait);
+      return;
+    }
+    const seat = k.turn;
+    if (this.isBotControlled(seat)) {
+      this.turnKey = '';
+      this.actionTimer = setTimeout(() => {
+        if (this.kombo !== k || k.turn !== seat || !this.isBotControlled(seat)) return;
+        komboBotMove(k, seat);
+        this.update();
+      }, TIMINGS.botThink + (k.step === 'draw' && k.discards.length === 0 ? 400 : 0));
+      return;
+    }
+    // one timer covers draw + discard of a human turn
+    const key = `${k.round}|${k.turn}|${k.discards.length}`;
+    if (key !== this.turnKey) {
+      this.turnKey = key;
+      this.turnDeadline = Date.now() + TIMINGS.komboTurn;
+    }
+    this.actionTimer = setTimeout(
+      () => {
+        if (this.kombo !== k || k.turn !== seat || `${k.round}|${k.turn}|${k.discards.length}` !== key) return;
+        komboBotMove(k, seat);
+        this.update();
+      },
+      Math.max(0, this.turnDeadline - Date.now()),
+    );
+  }
+
   private schedule(): void {
     clearTimeout(this.actionTimer);
+    if (this.kombo) return this.scheduleKombo(this.kombo);
     const g = this.game;
     const humanTurn = !!g && ['bidding', 'trump', 'playing'].includes(g.phase) && !this.isBotControlled(g.turn);
     if (!g || !humanTurn || !g.arcade) this.turnKey = '';
@@ -433,14 +540,40 @@ export class Room {
     this.onEmpty(this);
   }
 
+  private komboView(k: KomboGame, seat: Seat): KomboView {
+    return {
+      phase: k.phase,
+      round: k.round,
+      totalRounds: k.totalRounds,
+      dealer: k.dealer,
+      turn: k.phase === 'playing' ? k.turn : null,
+      step: k.step,
+      deckCount: k.deck.length,
+      pileTop: k.pile[k.pile.length - 1] ?? null,
+      knocker: k.knocker,
+      finalLeft: k.finalLeft,
+      hand: [...k.hands[seat]],
+      seats: SEATS.map((s) => k.seatView(s)),
+      discards: k.discards.map((d) => ({ ...d })),
+      peek: k.peekFor(seat),
+      last: k.last,
+      history: k.history,
+      shop: k.shopView(seat),
+      shopMsLeft: k.phase === 'roundEnd' ? Math.max(0, this.shopDeadline - Date.now()) : null,
+      shopMsTotal: TIMINGS.komboShop,
+    };
+  }
+
   viewFor(seat: Seat): PlayerView {
     const g = this.game;
+    const k = this.kombo;
     const hostSeat = this.hostToken !== null ? this.seatOfToken(this.hostToken) : null;
+    const kPhase = k ? ({ playing: 'playing', roundEnd: 'handEnd', gameOver: 'gameOver' } as const)[k.phase] : null;
     return {
       code: this.code,
       mySeat: seat,
       hostSeat,
-      phase: g ? g.phase : 'lobby',
+      phase: g ? g.phase : (kPhase ?? 'lobby'),
       seats: SEATS.map((i) => {
         const s = this.seats[i];
         return {
@@ -448,13 +581,13 @@ export class Room {
           isBot: !!s?.isBot,
           botStandIn: !!s?.standIn,
           connected: !!s && (s.isBot || s.socketId !== null),
-          cardCount: g ? g.hands[i].length : 0,
+          cardCount: g ? g.hands[i].length : k ? k.hands[i].length : 0,
           bid: g ? g.bids[i] : null,
           tricks: g ? g.tricksWon[i] : 0,
-          score: g ? g.scores[i] : 0,
+          score: g ? g.scores[i] : k ? k.scores[i] : 0,
           powers: g ? [...g.powers[i]] : [],
           active: g ? [...g.active[i]] : [],
-          gold: g ? g.gold[i] : 0,
+          gold: g ? g.gold[i] : k ? k.gold[i] : 0,
           charms: g ? g.charms[i].map((c) => ({ ...c })) : [],
           ready: g ? g.shopReady[i] : false,
           auto: !!s?.auto,
@@ -467,7 +600,7 @@ export class Room {
       hand: g ? g.visibleHand(seat) : [],
       legal: g ? g.legalFor(seat).map(cardId) : [],
       dealer: g ? g.dealer : 0,
-      turn: g && g.phase !== 'gameOver' && g.phase !== 'handEnd' ? g.turn : null,
+      turn: g && g.phase !== 'gameOver' && g.phase !== 'handEnd' ? g.turn : k && k.phase === 'playing' ? k.turn : null,
       highBid: g?.highBid ?? 0,
       highBidder: g?.highBidder ?? null,
       minBid: g ? Math.min(g.minBidFor(seat), MAX_BID + 1) : 5,
@@ -478,17 +611,17 @@ export class Room {
       trumpBroken: g?.trumpBroken ?? false,
       trick: g?.trick ?? [],
       lastTrick: g?.lastTrick ?? null,
-      handNo: g?.handNo ?? 0,
-      totalHands: g?.totalHands ?? 11,
+      handNo: g?.handNo ?? k?.round ?? 0,
+      totalHands: g?.totalHands ?? k?.totalRounds ?? 11,
       history: g?.history ?? [],
-      mode: g?.mode ?? this.mode,
+      mode: g?.mode ?? (k ? 'kombo' : this.mode),
       modifier: g?.modifier ?? null,
       streak: g?.streak ?? null,
       events: g?.events ?? [],
       // only cards that are still in that player's hand
       peeks: g ? g.peeks[seat].filter((p) => g.hands[p.seat].some((c) => sameCard(c, p.card))) : [],
       turnMsLeft: this.turnKey ? Math.max(0, this.turnDeadline - Date.now()) : null,
-      turnMsTotal: this.turnTotal(g),
+      turnMsTotal: k ? TIMINGS.komboTurn : this.turnTotal(g),
       special: g?.special ?? null,
       finalHand: g?.finalHand ?? false,
       shop: g ? g.shopView(seat) : null,
@@ -496,6 +629,7 @@ export class Room {
       shopMsTotal: TIMINGS.shop,
       trumpsLeft: g ? g.trumpsLeft(seat) : null,
       scepter: g?.scepters.find((x) => x.seat === seat)?.card ?? null,
+      kombo: k ? this.komboView(k, seat) : null,
       sceptersPlayed: g ? g.scepters.filter((x) => g.played.some((c) => sameCard(c, x.card))).map((x) => cardId(x.card)) : [],
     };
   }

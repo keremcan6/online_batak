@@ -1,5 +1,6 @@
 import express from 'express';
 import { BAG_INFO, CHARM_INFO, POWER_INFO, SEAL_INFO } from '../shared/arcade';
+import { K_CHARMS } from '../shared/kombo';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -116,7 +117,7 @@ export function createBatakServer() {
     });
 
     sock.on('setMode', (p) => {
-      if (p?.mode === 'classic' || p?.mode === 'arcade') roomOf(sock)?.setMode(sock, p.mode);
+      if (p?.mode === 'classic' || p?.mode === 'arcade' || p?.mode === 'kombo') roomOf(sock)?.setMode(sock, p.mode);
     });
 
     sock.on('setBag', (p) => {
@@ -143,7 +144,7 @@ export function createBatakServer() {
       if (!room || !p || typeof p !== 'object') return ack({ ok: false, error: 'Geçersiz istek.' });
       switch (p.action) {
         case 'buyCharm':
-          if (!Number.isInteger(p.index) || p.index < 0 || p.index > 2) return ack({ ok: false, error: 'Geçersiz tılsım.' });
+          if (!Number.isInteger(p.index) || p.index < 0 || p.index > 3) return ack({ ok: false, error: 'Geçersiz tılsım.' });
           return ack(room.shopAction(sock, { action: 'buyCharm', index: p.index }));
         case 'sell':
           if (typeof p.charm !== 'string' || !Object.hasOwn(CHARM_INFO, p.charm)) return ack({ ok: false, error: 'Geçersiz tılsım.' });
@@ -156,6 +157,34 @@ export function createBatakServer() {
         case 'reroll':
         case 'ready':
           return ack(room.shopAction(sock, { action: p.action }));
+        default:
+          return ack({ ok: false, error: 'Geçersiz istek.' });
+      }
+    });
+
+    sock.on('kombo', (p, ackRaw) => {
+      const ack = safeAck(ackRaw);
+      const room = roomOf(sock);
+      if (!room || !p || typeof p !== 'object') return ack({ ok: false, error: 'Geçersiz istek.' });
+      switch (p.action) {
+        case 'draw':
+          if (p.from !== 'deck' && p.from !== 'pile') return ack({ ok: false, error: 'Geçersiz istek.' });
+          return ack(room.komboAction(sock, { action: 'draw', from: p.from }, null));
+        case 'discard': {
+          const card = typeof p.card === 'string' ? parseCard(p.card) : null;
+          if (!card) return ack({ ok: false, error: 'Geçersiz kart.' });
+          return ack(room.komboAction(sock, { action: 'discard', card: p.card, knock: p.knock === true }, card));
+        }
+        case 'buyCharm':
+          if (!Number.isInteger(p.index) || p.index < 0 || p.index > 2) return ack({ ok: false, error: 'Geçersiz tılsım.' });
+          return ack(room.komboAction(sock, { action: 'buyCharm', index: p.index }, null));
+        case 'sell':
+          if (typeof p.charm !== 'string' || !Object.hasOwn(K_CHARMS, p.charm)) return ack({ ok: false, error: 'Geçersiz tılsım.' });
+          return ack(room.komboAction(sock, { action: 'sell', charm: p.charm }, null));
+        case 'buyLevel':
+        case 'reroll':
+        case 'ready':
+          return ack(room.komboAction(sock, { action: p.action }, null));
         default:
           return ack({ ok: false, error: 'Geçersiz istek.' });
       }

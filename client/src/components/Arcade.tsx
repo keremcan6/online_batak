@@ -528,6 +528,7 @@ export function ModePicker({ view }: { view: PlayerView }) {
     <div className="mode-picker">
       {opt('classic', 'Klasik', 'Bildiğin ihaleli batak')}
       {opt('arcade', 'Arcade', 'El kartları, güçler, 15 sn hamle süresi')}
+      {opt('kombo', 'Kombo (yeni)', 'Çek-at, poker elleri, Kapat! Tılsımlarla puanını katla')}
       {!isHost && <p className="hint">Modu oda sahibi seçer.</p>}
     </div>
   );
