@@ -1,3 +1,4 @@
+import type { KomboAction, KomboView } from './kombo';
 export type Suit = 'S' | 'H' | 'D' | 'C';
 /** 2..14 (11=J, 12=Q, 13=K, 14=A) */
 export type Rank = number;
@@ -15,7 +16,7 @@ export interface TrickCard {
   card: Card;
 }
 
-export type GameMode = 'classic' | 'arcade';
+export type GameMode = 'classic' | 'arcade' | 'kombo';
 
 /** Arcade: one random rule per hand. */
 export type ModifierId =
@@ -221,6 +222,8 @@ export interface PlayerView {
   hiddenCards: number;
   /** Ağır Koz: tricks left before trump counts (0 = normal) */
   noTrumpTricksLeft: number;
+  /** Kombo mode state (null in Batak modes) */
+  kombo: KomboView | null;
 }
 
 export interface ChatMessage {
@@ -256,6 +259,7 @@ export interface ClientToServer {
   setBag: (p: { bag: BagId }) => void;
   usePower: (p: { power: PowerId; target?: Seat; card?: string }, ack: (r: Ack) => void) => void;
   chat: (p: { text: string }, ack: (r: Ack) => void) => void;
+  kombo: (p: KomboAction, ack: (r: Ack) => void) => void;
   shop: (
     p: ShopAction,
     ack: (r: Ack) => void,

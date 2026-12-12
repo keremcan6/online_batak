@@ -4,6 +4,7 @@ import { getToken, socket, storage } from './socket';
 import { Home } from './components/Home';
 import { Lobby } from './components/Lobby';
 import { Table } from './components/Table';
+import { KomboTable } from './components/Kombo';
 import { ChatPanel, type LocalChat } from './components/Chat';
 import { Background } from './components/Background';
 import { play } from './sfx';
@@ -167,6 +168,8 @@ export function App() {
     );
   } else if (view.phase === 'lobby') {
     screen = <Lobby view={view} onLeave={leave} onAck={handleAck} chat={chat} />;
+  } else if (view.kombo) {
+    screen = <KomboTable view={view} onLeave={leave} onAck={handleAck} chat={chat} />;
   } else {
     screen = <Table view={view} onLeave={leave} onAck={handleAck} chat={chat} />;
   }

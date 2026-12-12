@@ -7,7 +7,7 @@ import { TIMINGS } from '../server/rooms';
 
 type Client = Socket<ServerToClient, ClientToServer> & { last?: PlayerView; msgs: ChatMessage[]; history?: ChatMessage[] };
 
-Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400, quickTurn: 400, shop: 5000, shopReadyPause: 5 });
+Object.assign(TIMINGS, { botThink: 1, afterTrick: 1, handEnd: 5, reconnectGrace: 150, turn: 400, quickTurn: 400, shop: 5000, shopReadyPause: 5, komboTurn: 400, komboShop: 30 });
 
 let server: ReturnType<typeof createBatakServer>;
 let url = '';
@@ -390,4 +390,50 @@ describe('oda sunucusu', () => {
     const ids = new Set([...blind.hand.map((c) => c.suit + c.rank), ...blind.legal]);
     for (const h of g.hidden[0]) expect(ids.has(h.suit + h.rank)).toBe(false);
   });
+
+  it('kombo: çek-at socket üzerinden, başkasının kartı görünmez, maç biter', async () => {
+    const a = await client();
+    const { code } = await call((ack) => a.emit('createRoom', { name: 'Kaan', token: 'token-kombo-a01' }, ack));
+    a.emit('setMode', { mode: 'kombo' });
+    for (const seat of [1, 2, 3] as const) a.emit('addBot', { seat });
+    await waitFor(() => a.last?.seats.every((s) => s.name) && a.last.mode === 'kombo');
+    expect((await call((ack) => a.emit('startGame', ack))).ok).toBe(true);
+    const v = await waitFor(() => (a.last?.kombo ? a.last : undefined));
+    expect(v.kombo!.hand).toHaveLength(5);
+    const k = server.rooms.get(code!)!.kombo!;
+    const others = [1, 2, 3].flatMap((s) => k.hands[s].map((c) => c.suit + c.rank));
+    const json = JSON.stringify(v);
+    // the only full hand in the view is mine
+    const mine = new Set(v.kombo!.hand.map((c) => c.suit + c.rank));
+    const top = v.kombo!.pileTop!;
+    for (const id of others) expect(mine.has(id) || id === top.suit + top.rank).toBe(false);
+    expect(json).not.toContain('"hands"');
+    expect(json).not.toContain('"deck":');
+
+    // invalid inputs are refused
+    expect((await call((ack) => a.emit('kombo', { action: 'discard', card: 'ZZ', knock: false }, ack))).ok).toBe(false);
+    expect((await call((ack) => a.emit('kombo', { action: 'draw', from: 'nowhere' } as never, ack))).ok).toBe(false);
+    expect((await call((ack) => a.emit('kombo', { action: 'sell', charm: 'constructor' } as never, ack))).ok).toBe(false);
+
+    // play my first turn by hand: draw from the pile, throw what I drew
+    const mineTurn = await waitFor(() => a.last?.kombo?.turn === 0 && a.last.kombo.step === 'draw' && a.last, 8000);
+    const pile = mineTurn.kombo!.pileTop!;
+    expect((await call((ack) => a.emit('kombo', { action: 'draw', from: 'pile' }, ack))).ok).toBe(true);
+    const six = await waitFor(() => a.last?.kombo?.hand.length === 6 && a.last);
+    expect(six.kombo!.hand.some((c) => c.suit === pile.suit && c.rank === pile.rank)).toBe(true);
+    // knocking on the first move is refused
+    const r1 = await call((ack) => a.emit('kombo', { action: 'discard', card: pile.suit + pile.rank, knock: true }, ack));
+    expect(r1.ok).toBe(false);
+    expect((await call((ack) => a.emit('kombo', { action: 'discard', card: pile.suit + pile.rank, knock: false }, ack))).ok).toBe(true);
+    expect(a.last!.kombo!.hand).toHaveLength(5);
+
+    // let a bot play for me to the end
+    a.emit('setAuto', { on: true });
+    const end = await waitFor(() => a.last?.kombo?.phase === 'gameOver' && a.last, 30000);
+    expect(end.kombo!.history).toHaveLength(12);
+    expect(end.seats.map((s) => s.score)).toEqual(end.kombo!.seats.map((s) => s.score));
+    // back to the lobby
+    a.emit('newMatch');
+    await waitFor(() => a.last?.phase === 'lobby' && a.last.mode === 'kombo');
+  }, 40000);
 });

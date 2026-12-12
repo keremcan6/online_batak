@@ -118,6 +118,26 @@ export function Home({ initialCode, busy, onCreate, onJoin }: Props) {
           <li>Lobide başlangıç çantanı seç: Esnaf, Kâhin, Savaşçı veya Kumarbaz.</li>
           <li>Tılsımlardan gelen puan el başına en fazla 4’tür.</li>
         </ul>
+        <p className="rules-sub">Kombo modu (yeni)</p>
+        <ul>
+          <li>Batak değil, ayrı bir oyun: herkese 5 kart. Sıran gelince desteden ya da yerdeki karttan çek, bir kart at.</li>
+          <li>
+            Elindeki 5 kart poker eli gibi puanlanır: Çift, İki Çift, Üçlü, Kent, Floş, Full, Kare, Floş Kent. Puan = çip ×
+            çarpan; komboyu oluşturan kartlar kendi değerini çip olarak ekler.
+          </li>
+          <li>
+            Elinde en az Üçlü varsa (2. hamlenden itibaren) atarken <b>Kapat</b> diyebilirsin. Diğerlerine son birer hamle
+            kalır, sonra herkes elini açar ve herkes kendi puanını alır.
+          </li>
+          <li>
+            Kapatan en iyi ele sahipse ×2 alır. Değilse <b>alttan geçilir</b>: kapatan 0 alır, en iyi elin sahibi ×1,5 alır.
+          </li>
+          <li>Kimse kapatmazsa herkes 6 hamle yapınca eller bonussuz açılır. Maç 12 el sürer.</li>
+          <li>
+            El sonlarında dükkân açılır: tılsımlar (en fazla 4, nadirden 1) ve el tipi seviyeleri (+10 çip, +1 çarpan). Altın:
+            her el +3, kapatıp kazanan +2, en iyi el +2, sonuncu +2, her 5 altına 1 faiz.
+          </li>
+        </ul>
       </details>
     </div>
   );
